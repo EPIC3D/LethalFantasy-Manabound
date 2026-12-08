@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.1
+
+- Fix: with the *foot climber* minor perk Akipo froze (no AI, no passive growth). If the whole-body grab cannot be set up on her mesh, the mod now falls back to the game's own foot grab.
+- Whole-body foot grab (*foot climber* perk): works on more outfits, and her upper body, arms and clothes can now be grabbed too (not only the legs up to the waist).
+
 ## 0.1.0
 
 First public release.
