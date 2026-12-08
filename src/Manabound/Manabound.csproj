@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="..\..\GamePath.props" Condition="Exists('..\..\GamePath.props')" />
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <AssemblyName>manabound</AssemblyName>
+    <RootNamespace>Manabound</RootNamespace>
+    <Version>0.0.1</Version>
+  </PropertyGroup>
+  <PropertyGroup>
+    <ManagedDir>$(LethalFantasyDir)\LethalFantasy_Data\Managed</ManagedDir>
+    <BepInExCoreDir>$(LethalFantasyDir)\BepInEx\core</BepInExCoreDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="BepInEx" HintPath="$(BepInExCoreDir)\BepInEx.dll" Private="false" />
+    <Reference Include="0Harmony" HintPath="$(BepInExCoreDir)\0Harmony.dll" Private="false" />
+    <Reference Include="Assembly-CSharp" HintPath="$(ManagedDir)\Assembly-CSharp.dll" Private="false" />
+    <Reference Include="UnityEngine" HintPath="$(ManagedDir)\UnityEngine.dll" Private="false" />
+    <Reference Include="UnityEngine.CoreModule" HintPath="$(ManagedDir)\UnityEngine.CoreModule.dll" Private="false" />
+    <Reference Include="UnityEngine.AssetBundleModule" HintPath="$(ManagedDir)\UnityEngine.AssetBundleModule.dll" Private="false" />
+    <Reference Include="UnityEngine.DirectorModule" HintPath="$(ManagedDir)\UnityEngine.DirectorModule.dll" Private="false" />
+    <Reference Include="UnityEngine.AnimationModule" HintPath="$(ManagedDir)\UnityEngine.AnimationModule.dll" Private="false" />
+    <Reference Include="UnityEngine.InputLegacyModule" HintPath="$(ManagedDir)\UnityEngine.InputLegacyModule.dll" Private="false" />
+    <Reference Include="UnityEngine.TextRenderingModule" HintPath="$(ManagedDir)\UnityEngine.TextRenderingModule.dll" Private="false" />
+    <Reference Include="UnityEngine.PhysicsModule" HintPath="$(ManagedDir)\UnityEngine.PhysicsModule.dll" Private="false" />
+    <Reference Include="MagicaClothV2" HintPath="$(ManagedDir)/MagicaClothV2.dll" Private="false" />
+    <Reference Include="Unity.Mathematics" HintPath="$(ManagedDir)/Unity.Mathematics.dll" Private="false" />
+    <Reference Include="UnityEngine.IMGUIModule" HintPath="$(ManagedDir)\UnityEngine.IMGUIModule.dll" Private="false" />
+  </ItemGroup>
+  <Target Name="DeployToGame" AfterTargets="Build" Condition="'$(LethalFantasyDir)' != ''">
+    <MakeDir Directories="$(LethalFantasyDir)\BepInEx\plugins\Manabound" />
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(LethalFantasyDir)\BepInEx\plugins\Manabound" />
+    <Copy SourceFiles="..\..\bundles\manabound.bundle" DestinationFolder="$(LethalFantasyDir)\BepInEx\plugins\Manabound" Condition="Exists('..\..\bundles\manabound.bundle')" />
+  </Target>
+</Project>
