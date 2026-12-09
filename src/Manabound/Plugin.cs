@@ -13,7 +13,7 @@ namespace Manabound
     {
         public const string Guid = "com.epicopy.manabound";
         public const string Name = "LethalFantasy Manabound";
-        public const string Version = "0.1.1";
+        public const string Version = "0.1.2";
 
         internal static ManualLogSource Log;
         /// <summary>The mod stays out of the lobby for now (it was buggy there); missions only.</summary>

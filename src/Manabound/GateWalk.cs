@@ -477,6 +477,12 @@ namespace Manabound
                 cw.State(CW.BehaviourState.Crawling);
                 StartCrawl(g);
             }
+            else if (cw.state == CW.BehaviourState.Pause || !g.allowMovement)
+            {   // blocked (e.g. by a statue): give up this walk, she idles and the next waypoint / follow starts fresh
+                Goal = null; ComeHere = false;
+                Carry.Instance?.SwitchToIdle(g);
+                Plugin.Log.LogInfo("stuck: walk dropped, idling");
+            }
         }
 
         [HarmonyPatch(typeof(Giantess), nameof(Giantess.GetMovementSpeed), MethodType.Getter), HarmonyPostfix]

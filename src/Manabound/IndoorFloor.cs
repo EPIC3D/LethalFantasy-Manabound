@@ -24,8 +24,14 @@ namespace Manabound
         /// <summary>Her foot IK finds the floor with a ray from 40 m above on the ground layer only (terrain under the house):
         /// indoors the feet (and with them her hips) are pulled down through the floor. Put them on the floor instead.</summary>
         [HarmonyPatch(typeof(FootType), nameof(FootType.GetFloorPosition)), HarmonyPostfix]
-        private static void FootFloor(Vector3 position, ref Vector3 __result)
+        private static void FootFloor(FootType __instance, Vector3 position, ref Vector3 __result)
         {
+            // kneeling / crawling: a heel hanging over a steep bank found its top and lifted her whole body; stay on her own ground
+            if (CrawlTest.Active && !PlayerLift.Active)
+            {
+                var g = __instance != null ? __instance.GetComponentInParent<Giantess>() : null;
+                if (g != null && g.scale * 30f < 90f && __result.y > g.transform.position.y + g.scale * 30f * 0.05f) __result.y = g.transform.position.y;
+            }
             if (float.IsNaN(Current) || Plugin.InLobby || PlayerLift.Active || __result.y >= Current - 0.02f) return;
             if (itemLayers < 0) itemLayers = LayerMask.GetMask("Item", "ItemColliders");
             float top = Current + 1f;

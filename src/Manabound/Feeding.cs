@@ -16,6 +16,7 @@ namespace Manabound
         private static ConfigEntry<bool> showMouth;
         private GameObject marker;
         private static Vector3 lastMouth; private static float lastU;
+        private static Vector3 lastHead, lastFwd;
         private float turnedAt = -1f;
         private bool turning;
         private CrawlAnim.Stance stance;
@@ -23,7 +24,9 @@ namespace Manabound
         private static readonly List<(GrabbableItem item, float time, Vector3 last, float best)> flying = new List<(GrabbableItem, float, Vector3, float)>();
         private Giantess open;
         private bool posed;
+        internal static bool Inviting;   // feeding pose on or mouth open for a throw: the wish icon shows at any distance
         private float lastAim, lastOpen = -99f;
+        internal static float GrowthPerFood => growth.Value;
         internal static bool Allowed(Giantess g) => enabled.Value && g != null && g.scale * 30f < maxHeight.Value;
         internal static bool Standing;   // standing still for feeding (small sizes): her AI is paused
         private string skipped;
@@ -45,11 +48,11 @@ namespace Manabound
 
         /// <summary>Her collision shapes that are not part of her hierarchy (the game's static colliders that follow her
         /// knees, arms...) are found around the flying food each frame and ignored too, so it reaches her mouth.</summary>
-        private static void PassThrough(GrabbableItem item, Vector3 at)
+        private static void PassThrough(GrabbableItem item, Vector3 at, float radius)
         {
             var mine = item.GetComponentsInChildren<Collider>();
             if (mine.Length == 0) return;
-            foreach (var c in Physics.OverlapSphere(at, 1.5f, ~0, QueryTriggerInteraction.Ignore))
+            foreach (var c in Physics.OverlapSphere(at, radius, ~0, QueryTriggerInteraction.Ignore))
             {
                 if (c.GetComponentInParent<GiantessStaticCollider>() == null && c.GetComponentInParent<Giantess>() == null) continue;
                 foreach (var ic in mine) if (ic != null && ic != c) Physics.IgnoreCollision(ic, c, true);
@@ -89,16 +92,16 @@ namespace Manabound
             else if (jaw != null) pos = jaw.position + fwd * 0.04f * u;
             else if (eyes != Vector3.zero) pos = eyes - up * mouthDown.Value * u + fwd * 0.03f * u;
             else pos = head.position + up * 0.05f * u + fwd * 0.15f * u;
-            lastMouth = pos; lastU = u;
+            lastMouth = pos; lastU = u; lastHead = head.position + up * 0.06f * u; lastFwd = fwd;
             return true;
         }
 
         private void Update()
         {
-            if (!enabled.Value || Plugin.InLobby || GiantessManager.Instance == null) { SetOpen(null); flying.Clear(); Standing = posed = false; return; }
+            if (!enabled.Value || Plugin.InLobby || GiantessManager.Instance == null) { SetOpen(null); flying.Clear(); Standing = posed = Inviting = false; return; }
             var g = GiantessManager.GetFirstGiantess;
             var p = PlayerDriver.LocalPlayer;
-            if (g == null || p == null || g.scale * 30f >= maxHeight.Value || !Mouth(g, out var mouth, out float u)) { SetOpen(null); flying.Clear(); Standing = false; return; }
+            if (g == null || p == null || g.scale * 30f >= maxHeight.Value || !Mouth(g, out var mouth, out float u)) { SetOpen(null); flying.Clear(); Standing = Inviting = false; return; }
 
             // aiming a throw near her: open mouth
             var inv = p.inventoryDriver;
@@ -107,7 +110,10 @@ namespace Manabound
             bool near = aiming && Vector3.Distance(PlayerDriver.GetPlayerPosition(), g.transform.position) < openDistance.Value * height;
             if (near || flying.Count > 0) lastOpen = Time.time;   // stays open while the food flies
             SetOpen(Time.time - lastOpen < 1.5f ? g : null);
-            FeedPose(g, near);
+            // the feeding pose only when you are close and aim at her (not from anywhere on the map)
+            bool close = near && PlayerLift.LookingAt(g) && Vector3.Distance(PlayerDriver.GetPlayerPosition(), g.transform.position) < Mathf.Max(8f, height * 1.5f);
+            FeedPose(g, close);
+            Inviting = posed || Time.time - lastOpen < 1.5f;
 
             // thrown food reaching her mouth
             float r = Mathf.Max(0.15f, mouthRadius.Value * u);
@@ -121,13 +127,16 @@ namespace Manabound
                     flying.RemoveAt(i); continue;
                 }
                 Vector3 now = item.transform.position;
-                PassThrough(item, now);
+                PassThrough(item, now, Mathf.Max(1.5f, u * 0.6f));
                 float d = DistToSegment(mouth, last, now);
                 flying[i] = (item, t, now, Mathf.Min(best, d));
                 // the item's own size counts: its pivot may stay just outside while the food itself is in the mouth
                 var rend = item.GetComponentInChildren<Renderer>();
                 float itemR = rend != null ? Mathf.Min(rend.bounds.extents.magnitude, r) : 0f;
-                if (d > r + itemR) continue;   // swept: a fast item may pass the mouth between frames
+                // her face counts too: with her head bowed (sitting, crawling) food hits the face / forehead before the mouth
+                float dh = DistToSegment(lastHead, last, now);
+                bool face = dh < 0.32f * u + itemR && Vector3.Dot(now - lastHead, lastFwd) > -0.1f * u;
+                if (d > r + itemR && !face) continue;   // swept: a fast item may pass the mouth between frames
                 flying.RemoveAt(i);
                 if (!FoodWish.Accepts(item)) { FoodWish.Spit(g, item, mouth, u); continue; }
                 Eat(g, item);

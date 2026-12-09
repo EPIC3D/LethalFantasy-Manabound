@@ -11,13 +11,13 @@ her, and grow her back to full size together.
 | What happens | How it plays |
 | --- | --- |
 | **Wake-up scene** | You come to with your head in her lap while she caresses you. Your stamina and health refill slowly and your vision blinks open. You talk about what happened (answer bubbles), then get up while she stays sitting, crying and exhausted. |
-| **Too weak to walk** | Below about 4 m she just sits. Pick her up and carry her in your arms (**G**). The bigger she is, the slower you walk. Walking with her costs stamina, and when it runs out you can barely move. |
+| **Too weak to walk** | Below about 4 m she just sits. Pick her up and carry her in your arms (**G**); your hands are full meanwhile (no items, no throwing). Above 4 m she walks again, but you can still carry her up to 6 m, or up to 8.5 m with the **Brawny** class (which also uses less stamina and slows you less). The bigger she is, the slower you walk. From about 2.6 m walking with her costs stamina; when it runs out you can barely move, and she may tease you about her weight. |
 | **Magic leak** | Below 90 m her magic slowly drains instead of growing by itself. It drains faster the farther and longer you are away from her, so bring her with you. Faint blue motes rise from her heart. When it is empty they turn red, and she is in pain now and then. |
-| **Feeding** | Throw food straight into her mouth. She crouches, sits or kneels to catch it, depending on her size. If you throw the wrong food, she does not get angry; she gets sadder each time, and eventually cries. |
+| **Feeding** | Throw food straight into her mouth (or her face). When you come close and aim at her, she crouches, sits or kneels to catch it, depending on her size. An icon over her head shows the food she wants, and a trail points to it. Bring it within 2 minutes, or her growth charge drops a little and she wants something else. If you throw the wrong food, she does not get angry; she gets sadder each time, and eventually cries. |
 | **Growing back** | Each growth spurt takes her to the next size step (4, 8, 12, 24, 48 m…), even while she sits. Each step needs a little more food. She does not grow by herself until she is back at 90 m. |
 | **Moods** | She is sad while you leave her sitting, and smiles when you carry her or hold food. She blushes the first time you lift her. If you leave her alone for a long time, she cries when you come back. |
 | **Following you** | Once she can walk again (below 90 m), she follows you by default, along the paths and through the gates where walls are in the way. **F6** turns this off. |
-| **Riding her (hidden bonus)** | From 24 m until she is back at 90 m, look at her feet and press **G** to ask for a ride. Where you ride depends on your major blessing: Charm → chest, Giantess warmth → shoulder, Well rested → head, Blessed steps → thigh. While you ride, the **middle mouse button** sets a waypoint where you look: she walks there, waits a moment, then wanders again. |
+| **Riding her (hidden bonus)** | From 24 m until she is back at 90 m (above 90 m too with the *foot climber* minor perk), look at her feet while she stands or walks and press **G** to ask for a ride; **G** or **R** puts you down. Where you ride depends on your major blessing: Charm → chest, Giantess warmth → shoulder, Well rested → head, Blessed steps → thigh. While you ride, the **middle mouse button** sets a waypoint where you look: she walks there, waits a moment, then wanders again. |
 
 - **Hidden:** none of this appears in a normal run. It only starts when a revive
   would take her below 90 m. Set the game's *revive height lost* high enough to
@@ -40,7 +40,7 @@ fan-made mod and is not affiliated with or endorsed by the game's creator.
 > **Disclaimer:** This software is provided "as is", without warranty of any
 > kind. Use it at your own risk. The author accepts no responsibility for any
 > damage, data loss or game issues resulting from its use. This is an early
-> release (0.1.0): save your progress first. See [LICENSE](LICENSE) for details.
+> release: save your progress first. See [LICENSE](LICENSE) for details.
 
 ## Known issues and untested areas
 
@@ -80,7 +80,7 @@ contains `BepInEx\plugins\Manabound\manabound.dll` and `manabound.bundle`
 
 ## Installation
 
-1. Install **BepInEx 5 (x64)** into the LethalFantasy folder and start the game once.
+1. Install [**BepInEx 5 (x64)**](https://github.com/BepInEx/BepInEx/releases) into the LethalFantasy folder and start the game once.
 2. Unzip the package into the LethalFantasy folder, so that both files end up in
    `<LethalFantasy>\BepInEx\plugins\Manabound\`.
 3. In the game, raise *revive height lost* so that a revive takes her below

@@ -39,9 +39,11 @@ namespace Manabound
         {
             var g = GiantessManager.GetFirstGiantess;
             Vector3 at = g != null ? g.GetPosition() : PlayerDriver.GetPlayerPosition();
+            nextPick = Time.time + 10f; wishSince = Time.time;
+            // only foods that really lie around (or one you carry): near her first, then anywhere within reach of a walk
             var near = Foods().Where(i => i.owner != null || Vector3.Distance(i.transformCache.position, at) < 45f).Select(i => i.properties).Distinct().ToList();
-            Wanted = near.Count > 0 ? near[Random.Range(0, near.Count)] : null;
-            for (int k = 0; Wanted == null && k < 20 && ItemsManager.Instance != null; k++) { var r = ItemsManager.Instance.GetRandomFoodItem(); if (r != null && r.isBagItem) Wanted = r; }
+            if (near.Count == 0) near = Foods().Where(i => Vector3.Distance(i.transformCache.position, at) < 150f).Select(i => i.properties).Distinct().ToList();
+            Wanted = near.Count > 0 ? near[Random.Range(0, near.Count)] : null;   // nothing around: no wish (tried again later)
             shuffleUntil = Time.time + 1.5f;
             Plugin.Log.LogInfo("food wish: " + (Wanted != null ? Wanted.displayName : "-") + $" ({near.Count} kinds near her)");
             pings = 1;   // shown when you are near her
@@ -137,8 +139,28 @@ namespace Manabound
             }
             if (stompEnd > 0f && Time.time > stompEnd) { stompEnd = 0f; if (g != null && g.animator != null && !CrawlTest.Active) g.animator.CrossFadeInFixedTime("Idle", 0.4f); }
             if (clearFace > 0f && Time.time > clearFace && g != null && g.expressionManager != null) { clearFace = 0f; g.expressionManager.eyeOverride.ClearEvent(); g.expressionManager.mouthOverride.ClearEvent(); }
-            if (!show) { if (icon != null) icon.enabled = false; return; }
-            if (Wanted == null) Pick();
+            if (!show)
+            {
+                if (icon != null) icon.enabled = false; alpha = 0f; wishSince += Time.deltaTime;   // the 2 min only count while feeding is on
+                return;
+            }
+            if (Wanted == null) { if (Time.time >= nextPick) Pick(); if (Wanted == null) { if (icon != null) icon.enabled = false; return; } }
+            // the wanted food is gone (blown up, eaten elsewhere...): a new wish, no penalty
+            if (Time.time >= nextGoneCheck)
+            {
+                nextGoneCheck = Time.time + 3f;
+                Vector3 at = g.GetPosition();
+                if (!Foods().Any(i => i.properties == Wanted && (i.owner != null || Vector3.Distance(i.transformCache.position, at) < 150f)))
+                { Plugin.Log.LogInfo($"food wish: no {Wanted.displayName} left around, wishing again"); Pick(); if (Wanted == null) { if (icon != null) icon.enabled = false; return; } }
+            }
+            // not brought in time: her growth charge drops by what that food would have given, and she wants something else
+            if (Time.time - wishSince > wishTimeout && g.growth != null)
+            {
+                float lose = Feeding.GrowthPerFood;
+                g.growth.growthCharge = Mathf.Max(0f, g.growth.growthCharge - lose);
+                Plugin.Log.LogInfo($"food wish: {Wanted.displayName} not brought in {wishTimeout:0} s, growth -{lose:0.0}");
+                Pick();
+            }
             // the trail only when you are near enough to see it (you may start far away)
             if (pings > 0 && Time.time >= nextPing && Time.time >= shuffleUntil && Vector3.Distance(PlayerDriver.GetPlayerPosition(), g.GetPosition()) < Mathf.Max(20f, g.scale * 24f * 2f))
             { pings--; nextPing = Time.time + 4f; StartCoroutine(Ping(g)); }
@@ -154,15 +176,17 @@ namespace Manabound
             else if (Wanted != null) icon.sprite = Wanted.iconSprite;
             float h = Mathf.Max(0.3f, g.scale * 24f * 0.55f);   // about her head-to-hips size at standing (24 m per game scale)
             var cam = Camera.main;
-            Vector3 pos = g.headTransform.position + Vector3.up * (h * 0.45f + 0.2f);
+            Transform headB = g.animator != null && g.animator.isHuman ? g.animator.GetBoneTransform(HumanBodyBones.Head) : null;
+            if (headB == null) headB = g.headTransform;   // the head bone: right after the wake-up talk the game's head point was still inside her body
+            Vector3 pos = headB.position + Vector3.up * (h * 0.45f + 0.2f);
             // under a ceiling there is no room over her head: just below the ceiling, moved a bit towards you
             if (Indoors.Ceiling > 0f && !float.IsNaN(IndoorFloor.Current))
             {
                 float top = IndoorFloor.Current + Indoors.Ceiling - h * 0.15f;
                 if (pos.y > top)
                 {
-                    Vector3 toCam = cam != null ? Vector3.ProjectOnPlane(cam.transform.position - g.headTransform.position, Vector3.up).normalized : Vector3.zero;
-                    pos = new Vector3(pos.x, Mathf.Max(top, g.headTransform.position.y), pos.z) + toCam * h * 0.35f;
+                    Vector3 toCam = cam != null ? Vector3.ProjectOnPlane(cam.transform.position - headB.position, Vector3.up).normalized : Vector3.zero;
+                    pos = new Vector3(pos.x, Mathf.Max(top, headB.position.y), pos.z) + toCam * h * 0.35f;
                 }
             }
             icon.transform.position = pos;
@@ -170,9 +194,25 @@ namespace Manabound
             float size = h * 0.25f;
             if (icon.sprite != null) size /= Mathf.Max(icon.sprite.bounds.size.x, 0.01f);
             icon.transform.localScale = Vector3.one * size;
+            // see-through, only near her (further when you hold food), never during the wake-up scene; fades in / out
+            var p = PlayerDriver.LocalPlayer;
+            var held = p != null && p.inventoryDriver != null ? p.inventoryDriver.heldItem : null;
+            bool food = held != null && held.properties != null && held.properties.isFoodItem;
+            float near = Mathf.Max(6f, h * 3f) * (food ? 2.5f : 1f);
+            float dist = Vector3.Distance(PlayerDriver.GetPlayerPosition(), g.GetPosition());
+            float want = Weak.InLap ? 0f : Feeding.Inviting ? maxAlpha : maxAlpha * (1f - Mathf.InverseLerp(near, near * 1.5f, dist));
+            alpha = Mathf.MoveTowards(alpha, want, Time.deltaTime * 1.5f);
+            icon.color = new Color(1f, 1f, 1f, alpha);
+            icon.enabled = alpha > 0.01f;
         }
 
-        internal static void ResetState() { pings = 0; Wanted = null; clearFace = 0f; wrong = 0; stompEnd = stompAt = 0f; }
+        private static float alpha;
+        private const float maxAlpha = 0.75f;
+
+        private static float nextPick, wishSince, nextGoneCheck;
+        private const float wishTimeout = 120f;
+
+        internal static void ResetState() { nextPick = 0f; wishSince = Time.time; pings = 0; Wanted = null; clearFace = 0f; wrong = 0; stompEnd = stompAt = 0f; }
     }
 
     /// <summary>Size text with one decimal while she is small (the game rounds to whole metres).</summary>

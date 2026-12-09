@@ -123,7 +123,7 @@ namespace Manabound
             {
                 if (Plugin.InLobby || !Plugin.SmallStart.Value) return false;
                 var g = GiantessManager.Instance != null ? GiantessManager.GetFirstGiantess : null;
-                return g != null && g.scale * 30f < below.Value;
+                return g != null && g.scale * 30f < below.Value;   // too weak to walk; above it she walks, but you can still carry her (6 m, Brawny 8.5 m)
             }
         }
         internal static bool Sitting => ours && CrawlTest.Active;
@@ -358,6 +358,8 @@ namespace Manabound
             Plugin.Log.LogInfo($"weak: clearing {bestDist:0} m from the start point, score {bestTrees} (5+ = off the road)");
             return best;
         }
+
+        internal static float WeakBelow => below.Value;
 
         internal static void Reground(Giantess g)
         {

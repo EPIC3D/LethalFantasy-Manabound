@@ -35,9 +35,9 @@ namespace Manabound
             if (!Plugin.InLobby && Input.GetKeyDown(PlayerLift.Key) && State == Phase.Off)
             {
                 var g0 = GiantessManager.GetFirstGiantess;
-                if (g0 != null && Weak.StoryRun && g0.scale * 30f >= 24f && g0.scale * 30f < 90f && NearFeet(g0) && PlayerLift.LookingAt(g0)) ask = true;   // hidden bonus: only after the small-size story
+                if (g0 != null && RideSize(g0) && Calm(g0) && NearFeet(g0) && PlayerLift.LookingAt(g0)) ask = true;   // hidden bonus: only after the small-size story
             }
-            if (Input.GetKeyDown(KeyCode.R) && (State == Phase.Carrying || State == Phase.Hold)) down = true;
+            if ((Input.GetKeyDown(KeyCode.R) || Input.GetKeyDown(PlayerLift.Key)) && (State == Phase.Carrying || State == Phase.Hold)) down = true;
             if (ask || down || Input.GetKeyDown(Plugin.CarryKey.Value))
             {
                 Log($"{Plugin.CarryKey.Value} pressed in {State}");
@@ -47,7 +47,7 @@ namespace Manabound
             }
             if (!Active) return;
             if (gts == null || PlayerDriver.LocalPlayer == null) { Stop(); return; }
-            if (State == Phase.Carrying && Weak.StoryRun && gts.scale * 30f >= 90f) { Log("carry: she outgrew 90 m, putting you down"); StartPutDown(); }
+            if (State == Phase.Carrying && !RideSize(gts) && gts.scale * 30f >= 90f) { Log("carry: she outgrew 90 m, putting you down"); StartPutDown(); }
             if (attached && Input.GetKeyDown(Plugin.MountKey.Value)) { do Where = (Mount)(((int)Where + 1) % Enum.GetValues(typeof(Mount)).Length); while (Where == Mount.Foot || Where == Mount.Neck || Where == Mount.Back); Log($"mount -> {Where}"); }   // no foot ride (her steps count as hits); neck and back only for crawling
             if (attached && Input.GetKeyDown(Plugin.CamKey.Value)) { Selfie = !Selfie; Attach(); Log($"camera -> {(Selfie ? "selfie" : "free")}"); }
             if (attached) Mounts.Tune(Where, gts.scale);
@@ -81,6 +81,23 @@ namespace Manabound
                 : b is LevelBlessingSteppies ? Mount.Thigh : Mount.Chest;
             Plugin.Log.LogInfo($"carry: major blessing {(b != null ? b.GetType().Name : "none")} -> {m}");
             return m;
+        }
+
+        /// <summary>Ride sizes: 24-90 m after the small-size story; above 90 m only with the foot climber minor perk.</summary>
+        internal static bool RideSize(Giantess g)
+        {
+            float m = g.scale * 30f;
+            if (m < 24f) return false;
+            if (m < 90f) return Weak.StoryRun;
+            try { return SceneLoader.InstanceData.GetLoadedMinorBlessing is LevelBlessingFootGrab; } catch { return false; }
+        }
+
+        /// <summary>Only while she just stands or walks: never in the middle of a stomp (e.g. a shield house), growth, event...</summary>
+        internal static bool Calm(Giantess g)
+        {
+            var b = g.aiLogic != null ? g.aiLogic.currentBehaviour : null;
+            return b is GiantessBehaviourStandIdle || b is GiantessBehaviourStompWalking || b is GiantessBehaviourLargeModeStandIdle
+                || b is GiantessBehaviourLargeModeStompWalking || b is GiantessBehaviourCasualWalking;
         }
 
         internal static bool NearFeet(Giantess g)
@@ -415,7 +432,7 @@ namespace Manabound
         {
             if (Plugin.InLobby || Carry.State != Carry.Phase.Off || GiantessManager.Instance == null) return false;
             var g = GiantessManager.GetFirstGiantess;
-            return g != null && Weak.StoryRun && g.scale * 30f >= 24f && g.scale * 30f < 90f && Carry.NearFeet(g) && PlayerLift.LookingAt(g);
+            return g != null && Carry.RideSize(g) && Carry.Calm(g) && Carry.NearFeet(g) && PlayerLift.LookingAt(g);
         }
 
         private static void Postfix(ref string __result)
@@ -446,7 +463,9 @@ namespace Manabound
     {
         private static void Postfix(ref bool __result)
         {
-            if (__result && (PlayerLift.Active || Carry.Active)) __result = false;
+            if (!__result) return;
+            var g = GiantessManager.Instance != null ? GiantessManager.GetFirstGiantess : null;
+            if (PlayerLift.Active || Carry.Active || (g != null && g.scale * 30f < 90f && (!CrawlTest.Active || g.scale * 30f < 24f))) __result = false;   // no foot climbing while carried / carrying, nor below 90 m unless she kneels / crawls (feeding)
         }
     }
 }

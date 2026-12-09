@@ -9,13 +9,13 @@ namespace Manabound
     internal class PlayerLift : MonoBehaviour
     {
         internal static bool Active;
-        internal static void ResetState() { Active = false; }
+        internal static void ResetState() { Active = false; itemsOffOn = null; }
         private static ConfigEntry<KeyCode> key;
         private static ConfigEntry<float> maxHeight, reach, yaw;
         private static ConfigEntry<string> offset, ownMuscles, ownTurn, ownOffset, ownOffsetBig;
         private static ConfigEntry<KeyCode> reloadKey;
         private static ConfigEntry<bool> ownAsClip;
-        private static ConfigEntry<float> carryLightest, carryStamina;
+        private static ConfigEntry<float> carryLightest, carryStamina, normalMax, plainMax, brawnyStamina, brawnySlow;
         private static ConfigEntry<string> heavyLine;
         private static ConfigEntry<float> heavyCooldown;
         private static float lastHeavy = -999f;
@@ -41,8 +41,12 @@ namespace Manabound
             carryStamina = cfg.Bind("Lift", "CarryStamina2", 0.25f, "Share of your stamina used per second walking with her at the largest liftable size (less when she is smaller, none at half your height). Empty: you put her down.");
             heavyLine = cfg.Bind("Lift", "HeavyLine6", "AKIPO_DIALOGUE_EVENT_FMASSAGE_MINIGAME_STEPHARDER_END_16:EmbarrasedMin:MouthU|AKIPO_DIALOGUE_ENDGAME_PERFECT_RESULT_5_4:Smug:MouthSmile|AKIPO_DIALOGUE_TITLE_RANDOM_27:EmbarrasedMax:MouthE|AKIPO_DIALOGUE_SETTINGS_MAXGROWTH_3_1:Smug:MouthI", "Line:eyes:mouth (ExpressionEnum names; face optional). What she says when you run out of stamina carrying her (game line ids or text, | between, one at random; empty = nothing). At most once per HeavyCooldown.");
             heavyCooldown = cfg.Bind("Lift", "HeavyCooldown", 180f, "Seconds before she may say a HeavyLine again.");
+            plainMax = cfg.Bind("Lift", "MaxMetresNotBrawny", 6f, "Largest size (game metres) you can lift her at without the Brawny class (Brawny: MaxMetres2).");
+            normalMax = cfg.Bind("Lift", "MaxMetres2", 8.5f, "Largest size (game metres) a Brawny player can lift her at.");
+            brawnyStamina = cfg.Bind("Lift", "BrawnyStamina", 0.4f, "Brawny: share of the normal stamina use while carrying her.");
+            brawnySlow = cfg.Bind("Lift", "BrawnySlowdown", 0.5f, "Brawny: share of the normal slowdown while carrying her.");
             carrySlowest = cfg.Bind("Lift", "CarrySlowest2", 0.35f, "Your speed while carrying her at the largest liftable size (full speed while she is at most half your height).");
-            maxHeight = cfg.Bind("Lift", "MaxSize2", 1.6f, "She can be lifted while her head is at most this times your eye height.");
+            maxHeight = cfg.Bind("Lift", "MaxSize3", 10f, "She can be lifted while her head is at most this times your eye height.");
             reach = cfg.Bind("Lift", "Reach", 1.5f, "How close you must be to lift her (m).");
             offset = cfg.Bind("Lift", "Offset2", "0.55,-0.9,0", "Where she is held: forward,up,right of the camera (m).");
             file = cfg;
@@ -88,16 +92,20 @@ namespace Manabound
         {
             if (Active || Plugin.InLobby || GiantessManager.Instance == null || PlayerDriver.LocalPlayer == null || Camera.main == null || Carry.Active) return false;
             var gg = GiantessManager.GetFirstGiantess;
-            if (gg == null || gg.animator == null || (CrawlTest.Active && !Weak.Sitting)) return false;
-            if (Vector3.Distance(PlayerDriver.GetPlayerPosition(), gg.transform.position) > reach.Value) return false;
+            if (gg == null || gg.animator == null || GateWalk.IsCrawling(gg)) return false;   // a pose (sit, feeding kneel) is ended when you lift her
+            if (Vector3.Distance(PlayerDriver.GetPlayerPosition(), gg.transform.position) > Mathf.Max(reach.Value, gg.scale * 30f * 0.25f)) return false;   // a bigger her: her middle is further from her feet
             if (Weak.InLap) return false;   // not before the wake-up talk is over
             // only while you look at her
             if (!LookingAt(gg)) return false;
             var c = Camera.main.transform;
             float you = c.position.y - PlayerDriver.GetPlayerPosition().y;
-            return Carry.HeadHeight(gg) <= you * maxHeight.Value;
+            return Carry.HeadHeight(gg) <= you * maxHeight.Value && gg.scale * 30f <= MaxMetres;
         }
         internal static KeyCode Key => key.Value;
+
+        /// <summary>The Brawny class: slower stamina use and less slowdown while carrying her.</summary>
+        internal static bool Brawny => PlayerDriver.LocalPlayer != null && PlayerDriver.LocalPlayer.playerClass is LevelPlayerClassBrawny;
+        internal static float MaxMetres => Brawny ? normalMax.Value : Mathf.Min(plainMax.Value, normalMax.Value);   // 6-8.5 m, the heaviest carry, is Brawny's
 
         /// <summary>The camera points at her body (roughly).</summary>
         internal static bool LookingAt(Giantess gg)
@@ -109,6 +117,9 @@ namespace Manabound
             float allow = Mathf.Max(15f, Mathf.Atan2(hh * 0.6f, Mathf.Max(0.1f, to.magnitude)) * Mathf.Rad2Deg);
             return Vector3.Angle(c.forward, to) <= allow;
         }
+
+        private static bool heavySaid;
+        private static float lastLiftLine = -999f;
 
         private void Update()
         {
@@ -123,6 +134,11 @@ namespace Manabound
                 {
                     Exhausted = true;
                     Plugin.Log.LogInfo("lift: out of stamina, you can barely walk");
+                }
+                // while your stamina drains (below half, carrying a heavy her): her weight joke and the blush, together
+                if (!heavySaid && weight > 0f && ps != null && ps.charge < ps.GetMaxCharge * 0.5f)
+                {
+                    heavySaid = true;
                     if (g != null && !string.IsNullOrEmpty(heavyLine.Value) && Time.time - lastHeavy > heavyCooldown.Value)
                     {
                         lastHeavy = Time.time;
@@ -134,11 +150,12 @@ namespace Manabound
                         var ex = g.expressionManager;
                         if (ex != null) { ex.eyeOverride.SetEvent(eye); ex.mouthOverride.SetEvent(mouth); StartCoroutine(Unblush(ex)); }
                         Talk.Line(g, part[0].Trim(), eye == ExpressionEnum.Smug ? DialogueExpression.Smile : DialogueExpression.Sad);
+                        Plugin.Log.LogInfo("lift: heavy line " + part[0].Trim());
                     }
                 }
                 else if (Exhausted && ps != null && ps.charge >= ps.GetMaxCharge * 0.25f) { Exhausted = false; Plugin.Log.LogInfo("lift: got your breath back"); }
             }
-            else Exhausted = false;
+            else { Exhausted = false; heavySaid = false; }
             if (!Input.GetKeyDown(key.Value) || Input.GetKey(KeyCode.RightControl) || Input.GetKey(KeyCode.RightShift)) return;
             if (Active) { Drop(); return; }
             if (Weak.InLap) return;   // not during the wake-up scene
@@ -147,24 +164,26 @@ namespace Manabound
             // compare what you see: her head bone vs your eyes, both above the feet (the game's metres do not match the player's size)
             float her = Carry.HeadHeight(g), you = Camera.main != null ? Camera.main.transform.position.y - PlayerDriver.GetPlayerPosition().y : 1.6f;
             Plugin.Log.LogInfo($"lift: her head {her:0.00} m, your eyes {you:0.00} m above the ground (game size {g.scale * 30f:0.0} m)");
-            if (her > you * maxHeight.Value) { Plugin.Log.LogInfo("lift: she is too big"); return; }
+            if (her > you * maxHeight.Value || g.scale * 30f > MaxMetres) { Plugin.Log.LogInfo($"lift: she is too big (limit {MaxMetres:0.0} m{(Brawny ? ", Brawny" : "")})"); return; }
             if (Vector3.Distance(PlayerDriver.GetPlayerPosition(), g.transform.position) > reach.Value) { Plugin.Log.LogInfo("lift: too far from her"); return; }
-            if (Weak.Sitting) CrawlTest.Instance.Kill();   // tired and sitting: straight up into your arms
+            if (CrawlTest.Active) CrawlTest.Instance.Kill();   // sitting or kneeling: straight up into your arms
             // the bigger she is the slower you carry her: full speed up to half your height, CarrySlowest at the limit
             // her weight by her real size (sitting, her head height says little): none at 1 m, full at 4.5 m
-            weight = Mathf.InverseLerp(1f, 4.5f, g.scale * 30f);
+            weight = Mathf.InverseLerp(2.6f, 8f, g.scale * 30f);   // stamina: free up to 2.6 m, slowly more, the current full rate at 8 m
             liftScale = PlayerDriver.LocalPlayer.playerScale != null ? PlayerDriver.LocalPlayer.playerScale.GetModifiedValue : 0f;
-            CarrySpeed = Mathf.Lerp(carryLightest.Value, carrySlowest.Value, weight);
+            CarrySpeed = Mathf.Lerp(carryLightest.Value, carrySlowest.Value, Mathf.InverseLerp(1f, 8f, g.scale * 30f));
+            if (Brawny) CarrySpeed = 1f - (1f - CarrySpeed) * brawnySlow.Value;
             Plugin.Log.LogInfo($"lift: you carry her at {CarrySpeed * 100f:0}% speed");
             if (Vector3.Distance(PlayerDriver.GetPlayerPosition(), g.transform.position) > reach.Value) { Plugin.Log.LogInfo("lift: too far from her"); return; }
             stance = CrawlAnim.Snapshot(g);
             Carry.Instance.SwitchToIdle(g);
             CrawlAnim.Limbs(g, true);
             Active = true;
+            ItemsOff(true);
             SetStyle(true);
             Plugin.Log.LogInfo("lift: she is in your arms");
             if (her > you) Talk.Say(g, Talk.LiftBigLines, Talk.LiftBigText.Value, true);
-            else Talk.Say(g, Talk.LiftLines, Talk.LiftText.Value);
+            else if (lastLiftLine < -900f || (Time.time - lastLiftLine > 30f && Random.value < 0.1f)) { lastLiftLine = Time.time; Talk.Say(g, Talk.LiftLines, Talk.LiftText.Value); }   // first lift always, then 10% (at least 30 s apart)
         }
 
         /// <summary>Our own cradle pose (the bundle clip, else live muscles).</summary>
@@ -444,7 +463,7 @@ namespace Manabound
         private void LateUpdate()
         {
             if (!Active) return;
-            if (g == null) { Active = false; return; }
+            if (g == null) { Active = false; ItemsOff(false); return; }
             c?.Update(Time.deltaTime);
         }
 
@@ -553,7 +572,7 @@ namespace Manabound
             Vector3 now = PlayerDriver.GetPlayerPosition(), d = now - lastPos; d.y = 0f; lastPos = now;
             if (Time.deltaTime <= 0f || d.magnitude / Time.deltaTime < 0.5f) return false;   // standing still: no cost
             float max = p.sprint.GetMaxCharge;
-            p.sprint.Offset(-max * carryStamina.Value * weight * Time.deltaTime, updateChargeTime: true);   // like sprinting: also holds back the refill
+            p.sprint.Offset(-max * carryStamina.Value * weight * (Brawny ? brawnyStamina.Value : 1f) * Time.deltaTime, updateChargeTime: true);   // like sprinting: also holds back the refill
             return p.sprint.charge <= 0.01f;
         }
 
@@ -563,9 +582,20 @@ namespace Manabound
             if (ex != null) { ex.eyeOverride.ClearEvent(); ex.mouthOverride.ClearEvent(); }
         }
 
+
+        /// <summary>Both arms are full with her: the held item is put away, no throwing or using items (the game's own switch).</summary>
+        private static InventoryDriver itemsOffOn;
+        private static void ItemsOff(bool off)
+        {
+            var inv = PlayerDriver.LocalPlayer != null ? PlayerDriver.LocalPlayer.inventoryDriver : null;
+            if (off && itemsOffOn == null && inv != null) { inv.DisableActiveItemUsage(false, true); itemsOffOn = inv; }
+            else if (!off && itemsOffOn != null) { if (itemsOffOn == inv) itemsOffOn.RenableActiveItemUsage(false, true); itemsOffOn = null; }
+        }
+
         private void Drop()
         {
             Active = false;
+            ItemsOff(false);
             c?.End(); c = null;
             if (g == null) return;
             var p = PlayerDriver.LocalPlayer;
@@ -615,6 +645,6 @@ namespace Manabound
     internal static class LiftSlowsYou
     {
         [HarmonyLib.HarmonyPostfix]
-        private static void Postfix(ref float __result) { if (PlayerLift.Active) __result *= PlayerLift.CarrySpeed * (PlayerLift.Exhausted ? 0.3f : 1f); }
+        private static void Postfix(ref float __result) { if (PlayerLift.Active) __result *= Mathf.Max(0.4f, PlayerLift.CarrySpeed * (PlayerLift.Exhausted ? 0.6f : 1f)); }   // below ~0.2 the controller barely moves at all
     }
 }

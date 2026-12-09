@@ -128,3 +128,25 @@ namespace Manabound
         }
     }
 }
+
+namespace Manabound
+{
+    /// <summary>The stain the game paints on her where you were stepped on is sized 3 / her scale: tiny, it covers her
+    /// whole legs (black feet / stockings). Keep it at its 90 m size.</summary>
+    [HarmonyPatch(typeof(GiantessDecalPainter), nameof(GiantessDecalPainter.SetScaleUV))]
+    internal static class SmallDecal
+    {
+        private static void Prefix(ref float size) { if (size < 3f) size = 3f; }
+    }
+}
+
+namespace Manabound
+{
+    /// <summary>Her step shockwave reaches as far as a curve over her scale says; below the game's 90 m (scale 3) the
+    /// curve stays at its 90 m value, so a 48 m Akipo knocked you over from far away. Scale it down with her.</summary>
+    [HarmonyPatch(typeof(CheckPlayerInMeshCollider), nameof(CheckPlayerInMeshCollider.GetPlayerDistanceForPushback))]
+    internal static class SmallShockwave
+    {
+        private static void Postfix(Giantess giantess, ref float __result) { if (giantess != null && giantess.scale < 3f) __result *= giantess.scale / 3f; }
+    }
+}

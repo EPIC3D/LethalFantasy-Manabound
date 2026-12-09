@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.1.2
+
+- Carrying her: up to 6 m for everyone, up to 8.5 m with the **Brawny** class (less stamina use, less slowdown). Above 4 m she walks on her own again.
+- While you carry her your hands are full: held items are put away, no throwing or picking up.
+- Her weight joke (with a blush) now comes while your stamina drains; the "carry me home" line no longer plays on every lift.
+- Feeding: food hitting the middle of her face counts; the feeding pose only when you are close and aim at her.
+- Wanted-food icon: only foods that really lie around; a new wish when that food is gone; after 2 minutes without it her growth charge drops a little and she wants something else. The icon now sits over her head right after the wake-up talk.
+- Rides: also above 90 m with the *foot climber* perk; only while she stands or walks (no more interrupted house stomps); **G** also puts you down; a walk blocked by an obstacle is dropped instead of hanging.
+- Foot climbing: not below 90 m, except while she kneels or crawls for feeding; never while carrying or riding.
+- Fix: her step shockwave below 90 m reached as far as at 90 m (hits from far away).
+- Fix: kneeling next to a steep bank lifted her into the air.
+- Fix: her stomp stain no longer turns her legs black when she is small.
+
 ## 0.1.1
 
 - Fix: with the *foot climber* minor perk Akipo froze (no AI, no passive growth). If the whole-body grab cannot be set up on her mesh, the mod now falls back to the game's own foot grab.
