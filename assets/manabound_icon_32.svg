@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
+<style>.bg{fill:#14112a}.gl{fill:#221c45;stroke:#c4b5fd;stroke-linejoin:round}.ck{fill:#b07a4a;stroke:#5c3a1e}.m1{fill:#38bdf8}.g1{fill:#38bdf8;opacity:.16}.cd{fill:none;stroke:#a78bfa;stroke-linecap:round}</style>
+<defs>
+<path id="m32-ht" d="M0 22C-26 6-30-14-16-20C-8-23-2-18 0-12C2-18 8-23 16-20C30-14 26 6 0 22Z"/>
+<clipPath id="m32-hc"><use href="#m32-ht" transform="translate(80,98) scale(1.75)"/></clipPath>
+<clipPath id="m32-clip"><rect width="160" height="160" rx="35"/></clipPath>
+</defs>
+<rect class="bg" width="32" height="32" rx="7"/>
+<g transform="scale(0.2)"><g clip-path="url(#m32-clip)">
+<circle class="g1" cx="80" cy="96" r="58"/>
+<path class="cd" stroke-width="7" d="M10-6Q40 26 72 38M150-6Q120 26 88 38"/>
+<rect class="gl" stroke-width="5" x="70" y="44" width="20" height="24" rx="3"/>
+<use href="#m32-ht" class="gl" stroke-width="3" transform="translate(80,98) scale(1.75)"/>
+<g clip-path="url(#m32-hc)"><path class="m1" d="M10 116Q40 108 80 116T150 116V160H10Z"/></g>
+<rect class="ck" stroke-width="3" x="71" y="28" width="18" height="18" rx="4"/>
+</g></g>
+</svg>

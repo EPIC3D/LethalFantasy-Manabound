@@ -1,3 +1,5 @@
+<p align="center"><img src="assets/manabound_banner.svg" alt="LethalFantasy – Manabound" width="600"></p>
+
 # LethalFantasy – Manabound
 
 *She gave everything to bring you back. Now it's your turn to carry her.*
