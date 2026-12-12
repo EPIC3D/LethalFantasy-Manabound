@@ -28,6 +28,7 @@ namespace Manabound
         internal static void Bind(ConfigFile cfg)
         {
             BodyColliders = cfg.Bind("Testing", "BodyColliders", true, "While a pose or hit clip plays (sitting, lying...), her body, legs and arms are solid for the player.");
+            ClothesKey = cfg.Bind("Testing", "HideClothesKey", KeyCode.None, "Test only (e.g. F4): hides / shows the top and skirt of every giantess – to see the body under the cloth physics.");
             HandColliders = cfg.Bind("Testing", "HandColliders", true, "Akipo's hands are solid for the player (off while she carries you).");
         }
 
@@ -39,6 +40,7 @@ namespace Manabound
             var g = GiantessManager.GetFirstGiantess;
             if (g == null) return;
             if (skirtOf != null && skirtOf != g) { hidden.Clear(); hiddenTop.Clear(); hiddenHair.Clear(); hiddenClothes.Clear(); skirtOf = null; }
+            if (ClothesKey.Value != KeyCode.None && Input.GetKeyDown(ClothesKey.Value)) ToggleClothes(g);
         }
 
         private readonly Dictionary<Renderer, Material[]> swapped = new Dictionary<Renderer, Material[]>();
@@ -87,19 +89,48 @@ namespace Manabound
                     .Select(r => r.name + "[" + string.Join("/", (swapped.TryGetValue(r, out var o) ? o : r.sharedMaterials).Where(m => m != null).Select(m => m.name)) + "]")));
         }
 
+        private static readonly string[] BodyMats = { "skin", "body", "face", "eye", "brow", "lash", "hair", "mouth", "teeth", "tongue", "head", "iris", "pupil", "nail" };
+        private static bool IsBody(Material m) => m != null && BodyMats.Any(n => m.name.ToLowerInvariant().Contains(n));
+
+        /// <summary>Everything that is not body: whole cloth meshes off, mixed meshes get their cloth slots invisible.</summary>
+        private void ToggleClothes(Giantess g)
+        {
+            if (hiddenClothes.Count > 0)
+            {
+                foreach (var r in hiddenClothes)
+                {
+                    if (r == null) continue;
+                    if (swapped.TryGetValue(r, out var orig)) { r.sharedMaterials = orig; swapped.Remove(r); } else r.enabled = true;
+                }
+                hiddenClothes.Clear(); Plugin.Log.LogInfo("clothes shown"); return;
+            }
+            var gs = GiantessManager.Instance != null ? GiantessManager.Instance.giantesses.Where(x => x != null).ToList() : new List<Giantess> { g };
+            foreach (var r in gs.SelectMany(x => x.GetComponentsInChildren<Renderer>(false)))
+            {
+                if (!r.enabled || !(r is SkinnedMeshRenderer || r is MeshRenderer)) continue;
+                // only the upper-body clothes and the skirt, by mesh name ("top clothing", "top basic", "Coat Blue Top", "Long Skirt …")
+                var n = r.name.ToLowerInvariant();
+                if (!(n.Contains("top") || n.Contains("skirt") || n.Contains("coat")) || n.Contains("anticlip")) continue;
+                hiddenClothes.Add(r);
+                r.enabled = false;
+            }
+            skirtOf = g;
+            Plugin.Log.LogInfo("clothes hidden: " + string.Join(", ", hiddenClothes.Select(r => r.name + "[" + string.Join("/", (swapped.TryGetValue(r, out var o) ? o : r.sharedMaterials).Where(m => m != null).Select(m => m.name)) + "]")));
+        }
+
         private void LateUpdate()
         {
             var g = GiantessManager.GetFirstGiantess;
             if (g != handsOf) { foreach (var c in hands.Values) if (c != null) Destroy(c.gameObject); hands.Clear(); handsOf = g; }
             if (g == null || g.animator == null) return;
-            bool on = HandColliders.Value && !Carry.Active && !PlayerLift.Active && !collidersOff;
+            bool on = !Plugin.InLobby && HandColliders.Value && !Carry.Active && !PlayerLift.Active && !collidersOff;
             var head = g.animator.GetBoneTransform(HumanBodyBones.Head);
             var hips = g.animator.GetBoneTransform(HumanBodyBones.Hips);
             if (head == null || hips == null) return;
             float u = Vector3.Distance(head.position, hips.position);
             Place(g, HumanBodyBones.LeftHand, HumanBodyBones.LeftMiddleDistal, u, on);
             Place(g, HumanBodyBones.RightHand, HumanBodyBones.RightMiddleDistal, u, on);
-            bool body = BodyColliders.Value && !Carry.Active && !PlayerLift.Active && !collidersOff && (CrawlTest.Active || Climb.NearHer(g));
+            bool body = !Plugin.InLobby && BodyColliders.Value && !Carry.Active && !PlayerLift.Active && !collidersOff && (CrawlTest.Active || Climb.NearHer(g));
             foreach (var (from, to, r) in Body) Place(g, from, to, u, body, r);
             // seat and waist reach backwards from the spine line: capsules shifted behind her
             var lu = g.animator.GetBoneTransform(HumanBodyBones.LeftUpperArm); var ru = g.animator.GetBoneTransform(HumanBodyBones.RightUpperArm);

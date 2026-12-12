@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.3
+
+- Improved crawl physics.
+- Manabound now stays out of the lobby (Handle With Care looks after the lobby), so both mods can be installed together without getting in each other's way. The pose test keys are off in the lobby by default.
+- Fix: the foot-climb size limit no longer applies in the lobby.
+- The clothes test key (`[Testing] HideClothesKey`) is off by default.
+
 ## 0.1.2
 
 - Carrying her: up to 6 m for everyone, up to 8.5 m with the **Brawny** class (less stamina use, less slowdown). Above 4 m she walks on her own again.

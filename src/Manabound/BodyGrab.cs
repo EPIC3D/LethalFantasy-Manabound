@@ -33,7 +33,7 @@ namespace Manabound
         private static void Prefix(ref GiantessFootGrabManager.FootGrabReferenceData[] references)
         {
             saved.Clear(); added.Clear(); original = references;
-            if (retrying || wholeBody == null || !wholeBody.Value || references == null || references.Length == 0) return;
+            if (retrying || Plugin.InLobby || wholeBody == null || !wholeBody.Value || references == null || references.Length == 0) return;
             foreach (var r in references)
             {
                 var f = r.reference;

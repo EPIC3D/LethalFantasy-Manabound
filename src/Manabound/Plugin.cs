@@ -13,7 +13,7 @@ namespace Manabound
     {
         public const string Guid = "com.epicopy.manabound";
         public const string Name = "LethalFantasy Manabound";
-        public const string Version = "0.1.2";
+        public const string Version = "0.1.3";
 
         internal static ManualLogSource Log;
         /// <summary>The mod stays out of the lobby for now (it was buggy there); missions only.</summary>
@@ -54,7 +54,7 @@ namespace Manabound
             SmallGrowthBar = Config.Bind("Size", "SmallGrowthBar", 30f, "Growth bar size below 78 m (the game's own formula breaks there; at 90 m it is about 50).");
             SmallSpurt = Config.Bind("Size", "SmallSpurt", 0.45f, "Growth spurt size factor below 78 m (one spurt adds about 2.5x this in scale, 1 scale = 30 m).");
             GrowthSteps = Config.Bind("Size", "GrowthSteps", "0.133,0.267,0.4,0.8,1.6", "Below scale 2.6 each growth spurt ends at the next of these sizes (game scale, 1 = 30 m as the game shows; default 4, 8, 12, 24, 48 m). Above the last one SmallSpurt applies.");
-            PosesInLobby = Config.Bind("Poses", "InLobby", true, "Pose keys also work in the lobby (testing).");
+            PosesInLobby = Config.Bind("Poses", "InLobby", false, "Test only: pose keys also work in the lobby (the mod otherwise stays out of the lobby).");
             SitKey = Config.Bind("Poses", "SitKey", KeyCode.F11, "Akipo sits down (press again: up).");
             GateWalkOn = Config.Bind("Gates", "Enabled", true, "Small Akipo walks the level's paths and crawls through the gates instead of walking through walls.");
             CrawlLead = Config.Bind("Gates", "CrawlLead", 7f, "Metres before the gate segment where she goes down on all fours");

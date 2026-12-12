@@ -465,7 +465,8 @@ namespace Manabound
         {
             if (!__result) return;
             var g = GiantessManager.Instance != null ? GiantessManager.GetFirstGiantess : null;
-            if (PlayerLift.Active || Carry.Active || (g != null && g.scale * 30f < 90f && (!CrawlTest.Active || g.scale * 30f < 24f))) __result = false;   // no foot climbing while carried / carrying, nor below 90 m unless she kneels / crawls (feeding)
+            bool lobby = SetupManager.Instance != null && SetupManager.Instance.isLobby;
+            if (PlayerLift.Active || Carry.Active || (!lobby && g != null && g.scale * 30f < 90f && (!CrawlTest.Active || g.scale * 30f < 24f))) __result = false;   // no foot climbing while carried / carrying, nor below 90 m unless she kneels / crawls (feeding) – the size limit is not for the lobby
         }
     }
 }

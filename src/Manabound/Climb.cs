@@ -45,7 +45,7 @@ namespace Manabound
         {
             var p = PlayerDriver.LocalPlayer;
             var cam = Camera.main;
-            if (!enabled.Value || p == null || cam == null || p.killed || p.ledgeGrabbed || Carry.Active || p.controller == null) { Active = false; return; }
+            if (!enabled.Value || Plugin.InLobby || p == null || cam == null || p.killed || p.ledgeGrabbed || Carry.Active || p.controller == null) { Active = false; return; }
             float s = Mathf.Max(0.05f, p.playerScale.GetModifiedValue);
             Vector3 feet = PlayerDriver.GetPlayerPosition(), eye = cam.transform.position;
             Vector3 fwd = Vector3.ProjectOnPlane(cam.transform.forward, Vector3.up).normalized;
