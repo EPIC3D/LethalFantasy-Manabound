@@ -67,7 +67,7 @@ namespace Manabound
             FollowKey = Config.Bind("Gates", "FollowKey", KeyCode.F6, "Companion mode on/off: small Akipo roams the walled zone you are in; when you go to another zone she follows you (crawling through the gates).");
             ComeKey = Config.Bind("Gates", "ComeHereKey", KeyCode.F7, "Call her: small Akipo walks to you now (through the gates if needed).");
             FollowDistance = Config.Bind("Gates", "FollowDistance", 25f, new ConfigDescription("Following: she stops when you are this close (units).", new AcceptableValueRange<float>(5f, 100f)));
-            ShowOverlay = Config.Bind("Debug", "ShowOverlay", true, "Small status text while carrying.");
+            ShowOverlay = Config.Bind("Debug", "ShowOverlay", false, "Debug: small status text (top right) with her size, behaviour and growth.");
 
             new Harmony(Guid).PatchAll(typeof(Plugin).Assembly);
             CarryPatches.Apply(new Harmony(Guid + ".carry"));
