@@ -87,7 +87,7 @@ namespace Manabound
         internal static bool InLap => lapT >= 0f;
         internal static void Bind(ConfigFile cfg)
         {
-            twins = cfg.Bind("Weak", "TwinsToo", false, "Experimental: the small-size story also for the twins (only one of them shrinks; feet and ground not tuned).");
+            twins = cfg.Bind("Weak", "TwinsToo", true, "The small-size story also for the twins (the one who killed you shrinks). false = Akipo only.");
             below = cfg.Bind("Weak", "WeakBelow", 4f, "Below this height (m) she cannot walk: she sits and waits to be carried.");
             spot = cfg.Bind("Weak", "WakeSpot", "0.9,1.3", "Where she sits when you wake up: right,forward of you (m).");
             wakeScene = cfg.Bind("Weak", "WakeScene", true, "Mission start and revive while small: you wake up with your head in her lap, looking up at her.");
@@ -467,7 +467,7 @@ namespace Manabound
             Plugin.Log.LogInfo($"feeding: now {Turn?.name}'s turn");
         }
         private static ConfigEntry<bool> twins;
-        /// <summary>The small-size story is Akipo's; the twins only when turned on (experimental: only one of them shrinks).</summary>
+        /// <summary>The small-size story: Akipo, and the twins unless turned off (only one of them shrinks).</summary>
         internal static bool StoryFor(Giantess g) => g != null && (GateWalk.Akipo(g) || twins.Value);
 
         internal static void Reground(Giantess g)

@@ -4,7 +4,7 @@
 
 > **Please note:** this version adds a lot, and there are more edge cases (twins, sizes, houses, revives) than I had the time and energy to test. Some of the fixes below have not been tried in the game yet. If you run into a bug, please report it on [GitHub](https://github.com/EPIC3D/LethalFantasy-Manabound/issues), if possible with your `BepInEx\LogOutput.log`. I will try to fix what comes in for 0.2.1.
 
-- **The twins (experimental, off by default: `[Weak] TwinsToo`).** The one who killed you is the one who shrinks; the other keeps her size and goes on as usual. They are fed in turns (the turn also passes on when one has grown a step), and while both are small each food counts double. A **Brawny** character can carry both at once (up to 4 m each).
+- **The twins are supported now.** The one who killed you is the one who shrinks; the other keeps her size and goes on as usual. They are fed in turns (the turn also passes on when one has grown a step), and while both are small each food counts double. A **Brawny** character can carry both at once (up to 4 m each). Set `[Weak] TwinsToo` to false to turn it off for them.
 - **Potions** can be thrown into her mouth: shield (no magic leak and a little growth for a minute), sprint (food counts double), infinite shield (she eats anything), item sight (one growth step at once). Blessed ones are stronger or last longer.
 - **Barefoot while small:** below 11 m she goes barefoot whatever footwear you chose, and puts her own back on when she has grown past it. Your saved outfit is not changed.
 - **Start size:** a shrunk giantess now starts at a natural human height (set per character in `[Size]`).

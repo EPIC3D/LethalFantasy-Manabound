@@ -5,7 +5,7 @@
 *She gave everything to bring you back. Now it's your turn to carry her.*
 
 A BepInEx plugin for **LethalFantasy** that adds a small hidden story to a run.
-If Akipo revives you and the revive would take her below 90 m, she does not stop
+If she revives you and the revive would take her below 90 m, she does not stop
 at 90 m: she gives up almost all of her magic and ends up tiny and too weak to
 walk. You wake up with your head in her lap. From then on you carry her, feed
 her, and grow her back to full size together.
@@ -31,12 +31,12 @@ her, and grow her back to full size together.
   voiced if [LethalFantasy-TTS](https://github.com/EPIC3D/LethalFantasy-TTS) is
   installed. A few lines (your answers and some of hers) are the mod's own
   English text.
-- **Made for Akipo; the twins are experimental** and off by default. To try them
-  set `TwinsToo = true` under `[Weak]` in the config: the one who killed you
+- **The twins too:** the one who killed you
   shrinks, the other keeps her size, and they are fed in turns. A **Brawny**
   character can carry both (up to 4 m each). They have no wake-up scene.
+  `TwinsToo = false` under `[Weak]` in the config turns it off for them.
 
-Supports **LethalFantasy beta 1.0.3** (Akipo; the twins experimentally).
+Supports **LethalFantasy beta 1.0.3** (Akipo and the twins).
 
 **LethalFantasy** is made by **LadyAlice** – support the original game on
 [Patreon](https://www.patreon.com/cw/LadyAliceR18). This is an unofficial
@@ -76,7 +76,7 @@ report bugs on the [Issues](../../issues) page, if possible with your
 - **Gate crawling** (small Akipo crawling through the doorways between walled
   areas) works, but after a crawl she sometimes stomps in place when you call
   her.
-- **Twins:** experimental. Rides only work with one of them, and shrine
+- **Twins:** new and less tested than Akipo. Rides only work with one of them, and shrine
   blessings always go to the same one. **Lobby:** the mod does nothing there.
 - **Other mods** that change her size, poses or the revive have not been tested
   together with this one.
