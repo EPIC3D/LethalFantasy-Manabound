@@ -23,8 +23,9 @@ namespace Manabound
             var setup = SetupManager.Instance;
             if (g == null || g != waking || !Plugin.SmallStart.Value || !Plugin.MissionStartSmall.Value || setup == null || setup.isLobby || Giantess.isRespawning) return;
             float from = g.scale;
-            g.scale = Plugin.StartScale.Value;
+            g.scale = TrueSize.StartFor(g);
             g.growth.reachedScaleCap = false;
+            Barefoot.Check(g, true);
             g.UpdateScale();
             g.ImmeidateUpdateYPosition();
             Plugin.Log.LogInfo($"start size {from:0.00} -> {g.scale:0.00} ({g.scale * 30f:0.0} m)");
@@ -45,8 +46,8 @@ namespace Manabound
             // spurt size become NaN, so the bar never fills and she cannot grow. Below 2.6 use fixed small-size values.
             if (__instance.scale < 2.6f)
             {
-                __instance.scaleExponentialScale = SpurtFactor(__instance.scale);
-                if (__instance.growth != null) { __instance.growth.growthMaxCharge = Plugin.SmallGrowthBar.Value * BarFactor(__instance.scale); if (float.IsNaN(__instance.growth.growthCharge)) __instance.growth.growthCharge = 0f; }
+                __instance.scaleExponentialScale = SpurtFactor(ShrinkAlong.Real(__instance));
+                if (__instance.growth != null) { __instance.growth.growthMaxCharge = Plugin.SmallGrowthBar.Value * BarFactor(ShrinkAlong.Real(__instance)); if (float.IsNaN(__instance.growth.growthCharge)) __instance.growth.growthCharge = 0f; }
             }
         }
 
@@ -123,7 +124,7 @@ namespace Manabound
     {
         private static bool Prefix(FootType __instance)
         {
-            var g = __instance.GetComponentInParent<Giantess>() ?? GiantessManager.GetFirstGiantess;
+            var g = Killer.OwnerOf(__instance) ?? GiantessManager.GetFirstGiantess;
             return !(Plugin.SmallStart.Value && g != null && g.scale * 30f < 90f);
         }
     }

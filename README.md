@@ -16,8 +16,11 @@ her, and grow her back to full size together.
 | **Too weak to walk** | Below about 4 m she just sits. Pick her up and carry her in your arms (**G**); your hands are full meanwhile (no items, no throwing). Above 4 m she walks again, but you can still carry her up to 6 m, or up to 8.5 m with the **Brawny** class (which also uses less stamina and slows you less). The bigger she is, the slower you walk. From about 2.6 m walking with her costs stamina; when it runs out you can barely move, and she may tease you about her weight. |
 | **Magic leak** | Below 90 m her magic slowly drains instead of growing by itself. It drains faster the farther and longer you are away from her, so bring her with you. Faint blue motes rise from her heart. When it is empty they turn red, and she is in pain now and then. |
 | **Feeding** | Throw food straight into her mouth (or her face). When you come close and aim at her, she crouches, sits or kneels to catch it, depending on her size. An icon over her head shows the food she wants, and a trail points to it. Bring it within 2 minutes, or her growth charge drops a little and she wants something else. If you throw the wrong food, she does not get angry; she gets sadder each time, and eventually cries. |
+| **Potions** | Throw a potion into her mouth: shield (no magic leak and a little growth for a minute), sprint (food counts double), infinite shield (she eats anything), item sight (one growth step at once). Blessed ones are stronger or last longer. |
 | **Growing back** | Each growth spurt takes her to the next size step (4, 8, 12, 24, 48 m…), even while she sits. Each step needs a little more food. She does not grow by herself until she is back at 90 m. |
 | **Moods** | She is sad while you leave her sitting, and smiles when you carry her or hold food. She blushes the first time you lift her. If you leave her alone for a long time, she cries when you come back. |
+| **Barefoot** | Below 11 m she goes barefoot whatever footwear you chose, and puts her own back on when she has grown past it. |
+| **Shrinking together** | When a shrink house, a trap or shrinking dust makes you small with her in your arms, she shrinks with you, and you grow back together. |
 | **Following you** | Once she can walk again (below 90 m), she follows you by default, along the paths and through the gates where walls are in the way. **F6** turns this off. |
 | **Riding her (hidden bonus)** | From 24 m until she is back at 90 m (above 90 m too with the *foot climber* minor perk), look at her feet while she stands or walks and press **G** to ask for a ride; **G** or **R** puts you down. Where you ride depends on your major blessing: Charm → chest, Giantess warmth → shoulder, Well rested → head, Blessed steps → thigh. While you ride, the **middle mouse button** sets a waypoint where you look: she walks there, waits a moment, then wanders again. |
 
@@ -28,9 +31,12 @@ her, and grow her back to full size together.
   voiced if [LethalFantasy-TTS](https://github.com/EPIC3D/LethalFantasy-TTS) is
   installed. A few lines (your answers and some of hers) are the mod's own
   English text.
-- **Akipo only.** The twins are not supported yet.
+- **Made for Akipo; the twins are experimental** and off by default. To try them
+  set `TwinsToo = true` under `[Weak]` in the config: the one who killed you
+  shrinks, the other keeps her size, and they are fed in turns. A **Brawny**
+  character can carry both (up to 4 m each). They have no wake-up scene.
 
-Supports **LethalFantasy beta 1.0.3** (Akipo).
+Supports **LethalFantasy beta 1.0.3** (Akipo; the twins experimentally).
 
 **LethalFantasy** is made by **LadyAlice** – support the original game on
 [Patreon](https://www.patreon.com/cw/LadyAliceR18). This is an unofficial
@@ -46,7 +52,9 @@ fan-made mod and is not affiliated with or endorsed by the game's creator.
 
 ## Known issues and untested areas
 
-This is a first release. Expect rough edges.
+Version 0.2.0 has many edge cases and not all of them could be tested. Please
+report bugs on the [Issues](../../issues) page, if possible with your
+`BepInEx\LogOutput.log`; fixes are planned for 0.2.1.
 
 - **Footwear:** only tested **barefoot** and in **high heels**, and even with
   those it is not bug-free yet. Other shoes may put her feet or hips into the
@@ -68,7 +76,8 @@ This is a first release. Expect rough edges.
 - **Gate crawling** (small Akipo crawling through the doorways between walled
   areas) works, but after a crawl she sometimes stomps in place when you call
   her.
-- **Twins:** not supported. **Lobby:** the mod does nothing there.
+- **Twins:** experimental. Rides only work with one of them, and shrine
+  blessings always go to the same one. **Lobby:** the mod does nothing there.
 - **Other mods** that change her size, poses or the revive have not been tested
   together with this one.
 - **Not yet tested:** a whole run from tiny back to 90 m in one go, every map,

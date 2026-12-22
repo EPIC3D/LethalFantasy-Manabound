@@ -28,8 +28,37 @@ namespace Manabound
 
         private float next, standRatio; private string ours, wantPrev; private int same; private bool wasInside;
 
+        // the other twin (the rest here is about the first one): small and under a roof she waits as well, until you call (F7) or she is out
+        private static readonly System.Collections.Generic.HashSet<Giantess> othersIn = new System.Collections.Generic.HashSet<Giantess>(), freed = new System.Collections.Generic.HashSet<Giantess>();
+        private float nextOthers;
+        internal static bool OtherWaits(Giantess g) => g != null && othersIn.Count > 0 && othersIn.Contains(g) && !freed.Contains(g);
+        internal static void Revived() { resetAll = true; }
+
+        private void Others()
+        {
+            var gm = GiantessManager.Instance;
+            if (!enabled.Value || Plugin.InLobby || gm == null || gm.giantesses.Count < 2) { if (othersIn.Count > 0) { othersIn.Clear(); freed.Clear(); } return; }
+            if (Input.GetKeyDown(Plugin.ComeKey.Value)) freed.UnionWith(othersIn);
+            if (Time.time < nextOthers && nextOthers - Time.time < 1f) return;
+            nextOthers = Time.time + 0.5f;
+            othersIn.RemoveWhere(x => x == null); freed.RemoveWhere(x => x == null);
+            for (int i = 1; i < gm.giantesses.Count; i++)
+            {
+                var g = gm.giantesses[i];
+                if (g == null) continue;
+                bool inside = Weak.StoryFor(g) && g.scale * 30f < Plugin.NoDestroyBelow.Value && !PlayerLift.Holds(g)
+                    && Physics.Raycast(g.transform.position + Vector3.up * 0.3f, Vector3.up, float.MaxValue, 4096, QueryTriggerInteraction.Collide);
+                if (!inside) { othersIn.Remove(g); freed.Remove(g); continue; }
+                if (!othersIn.Add(g)) continue;
+                var b = g.aiLogic != null ? g.aiLogic.currentBehaviour : null;
+                if (b != null && b.GetPriority() == 0 && !(b is GiantessBehaviourGrow) && !PickupPatches.Posed(g)) Carry.Instance.SwitchToIdle(g);
+                Plugin.Log.LogInfo($"indoors: {g.name} waits here");
+            }
+        }
+
         private void Update()
         {
+            Others();
             if (resetAll) { resetAll = false; growTo = 0f; ours = wantPrev = null; standRatio = 0f; wasInside = false; same = 0; }
             if (!clipsListed && GiantessManager.GetFirstGiantess is Giantess cg && cg.animator != null && cg.animator.runtimeAnimatorController != null)
             {

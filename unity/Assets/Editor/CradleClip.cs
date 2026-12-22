@@ -11,6 +11,7 @@ using UnityEngine;
 public static class CradleClip
 {
     public const string Path = "Assets/Carry/manabound_cradle.anim";
+    public const string MirrorPath = "Assets/Carry/manabound_cradle_mirror.anim";
     private const string Config = "D:/dev/beta_1.0.3/BepInEx/config";
     private const float Length = 6f;
 
@@ -64,8 +65,27 @@ public static class CradleClip
         Directory.CreateDirectory("Assets/Carry");
         AssetDatabase.DeleteAsset(Path);
         AssetDatabase.CreateAsset(clip, Path);
+        // the mirror image (a second girl in your other arm): left and right limbs swapped, sideways bends and turns reversed
+        var mirror = new AnimationClip { frameRate = 30 };
+        foreach (var b in AnimationUtility.GetCurveBindings(clip))
+        {
+            var c = AnimationUtility.GetEditorCurve(clip, b);
+            string n = b.propertyName;
+            if (n.StartsWith("Left ")) n = "Right " + n.Substring(5);
+            else if (n.StartsWith("Right ")) n = "Left " + n.Substring(6);
+            else if (n.Contains("Left-Right"))
+            {
+                var keys = c.keys;
+                for (int i = 0; i < keys.Length; i++) { keys[i].value = -keys[i].value; keys[i].inTangent = -keys[i].inTangent; keys[i].outTangent = -keys[i].outTangent; }
+                c = new AnimationCurve(keys);
+            }
+            AnimationUtility.SetEditorCurve(mirror, EditorCurveBinding.FloatCurve("", typeof(Animator), n), c);
+        }
+        AnimationUtility.SetAnimationClipSettings(mirror, s);
+        AssetDatabase.DeleteAsset(MirrorPath);
+        AssetDatabase.CreateAsset(mirror, MirrorPath);
         AssetDatabase.SaveAssets();
-        Debug.Log("cradle: clip built");
+        Debug.Log("cradle: clip and mirror built");
     }
 
     private static string ReadMuscles()

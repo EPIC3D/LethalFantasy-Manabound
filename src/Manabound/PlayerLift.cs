@@ -1,5 +1,6 @@
 using HarmonyLib;
 using System.Globalization;
+using System.Linq;
 using BepInEx.Configuration;
 using UnityEngine;
 
@@ -9,7 +10,7 @@ namespace Manabound
     internal class PlayerLift : MonoBehaviour
     {
         internal static bool Active;
-        internal static void ResetState() { Active = false; itemsOffOn = null; }
+        internal static void ResetState() { Active = false; itemsOffOn = null; Held = Second = null; untouched.Clear(); ShrinkAlong.ResetState(); }
         private static ConfigEntry<KeyCode> key;
         private static ConfigEntry<float> maxHeight, reach, yaw;
         private static ConfigEntry<string> offset, ownMuscles, ownTurn, ownOffset, ownOffsetBig;
@@ -22,6 +23,7 @@ namespace Manabound
         private static float weight;
         private static Vector3 lastPos;
         private static float liftScale;
+        private static float liftYou = 1f;   // how small something had made you when you lifted her (1 = normal)
         private static ConfigEntry<float> lookAt, swingPush, headPush, leanScale, shinPhysics, lookExtra, lookFaceDown, lookPitch, jumpNod, carrySlowest;
         internal static float CarrySpeed = 1f;
         internal static bool Exhausted;
@@ -31,7 +33,12 @@ namespace Manabound
         private HumanPose pose;
         private (int index, float value)[] muscles;
         private Giantess g;
-        private CrawlAnim c;
+        private CrawlAnim c, c2;
+        private Giantess g2; private CrawlAnim.Stance stance2;
+        internal static Giantess Second;   // the duo: the other one in your other arm (Brawny only, both small)
+        private static ConfigEntry<float> twoMax, twoSpread, twoLeftTurn, twoRightTurn, twoPairTurn, twoNear, twoRightUp;
+        internal static Giantess Held;     // the one in your arms
+        internal static bool Holds(Giantess x) => Active && x != null && (x == Held || x == Second);
         private CrawlAnim.Stance stance;
 
         internal static void Bind(ConfigFile cfg)
@@ -40,7 +47,16 @@ namespace Manabound
             carryLightest = cfg.Bind("Lift", "CarryLightest", 0.9f, "Your speed while carrying her when she is small (at most half your height).");
             carryStamina = cfg.Bind("Lift", "CarryStamina2", 0.25f, "Share of your stamina used per second walking with her at the largest liftable size (less when she is smaller, none at half your height). Empty: you put her down.");
             heavyLine = cfg.Bind("Lift", "HeavyLine6", "AKIPO_DIALOGUE_EVENT_FMASSAGE_MINIGAME_STEPHARDER_END_16:EmbarrasedMin:MouthU|AKIPO_DIALOGUE_ENDGAME_PERFECT_RESULT_5_4:Smug:MouthSmile|AKIPO_DIALOGUE_TITLE_RANDOM_27:EmbarrasedMax:MouthE|AKIPO_DIALOGUE_SETTINGS_MAXGROWTH_3_1:Smug:MouthI", "Line:eyes:mouth (ExpressionEnum names; face optional). What she says when you run out of stamina carrying her (game line ids or text, | between, one at random; empty = nothing). At most once per HeavyCooldown.");
+            heavyRed = cfg.Bind("Lift", "HeavyLineRed", "GROW_END_15_2:Smug:MouthSmile|ATTACK_STOMP_SURVIVE_4_2:EmbarrasedMin:MouthU", "As HeavyLine6, Red's own lines.");
+            heavyBlue = cfg.Bind("Lift", "HeavyLineBlue", "WALKING_ACCIDENT_STOMP_4:EmbarrasedMax:MouthU|GROW_END_21_1:EmbarrasedMin:MouthE", "As HeavyLine6, Blue's own lines.");
             heavyCooldown = cfg.Bind("Lift", "HeavyCooldown", 180f, "Seconds before she may say a HeavyLine again.");
+            twoMax = cfg.Bind("Lift", "TwoMaxMetres", 4f, "Brawny: largest size (game metres) of each when you carry two of them (the twins).");
+            twoSpread = cfg.Bind("Lift", "TwoDepth", 0f, "Carrying two: how much further out in front the second one is held (m).");
+            twoRightUp = cfg.Bind("Lift", "TwoRightUp", 0.12f, "Carrying two: the one whose head is on your right is held this much higher, as if on the other's lap (m).");
+            twoNear = cfg.Bind("Lift", "TwoNearer", 0.15f, "Carrying two: both pulled this much closer to you (m).");
+            twoPairTurn = cfg.Bind("Lift", "TwoPairTurn", -8f, "Carrying two: both turned together round you (+ = clockwise seen from above, deg).");
+            twoLeftTurn = cfg.Bind("Lift", "TwoLeftTurn", 45f, "Carrying two: the one whose head is on your left is turned this much clockwise (seen from above, deg).");
+            twoRightTurn = cfg.Bind("Lift", "TwoRightTurn", 45f, "Carrying two: the one whose head is on your right is turned this much counter-clockwise (seen from above, deg).");
             plainMax = cfg.Bind("Lift", "MaxMetresNotBrawny", 6f, "Largest size (game metres) you can lift her at without the Brawny class (Brawny: MaxMetres2).");
             normalMax = cfg.Bind("Lift", "MaxMetres2", 8.5f, "Largest size (game metres) a Brawny player can lift her at.");
             brawnyStamina = cfg.Bind("Lift", "BrawnyStamina", 0.4f, "Brawny: share of the normal stamina use while carrying her.");
@@ -87,13 +103,22 @@ namespace Manabound
             return v;
         }
 
+        /// <summary>From you to her: her root or her hips, whichever is nearer.</summary>
+        private static float Dist(Giantess x)
+        {
+            Vector3 me = PlayerDriver.GetPlayerPosition();
+            float d = Vector3.Distance(me, x.transform.position);
+            var hips = x.animator != null && x.animator.isHuman ? x.animator.GetBoneTransform(HumanBodyBones.Hips) : null;
+            return hips != null ? Mathf.Min(d, Vector3.Distance(me, hips.position)) : d;
+        }
+
         /// <summary>For the prompt: you could lift her now.</summary>
         internal static bool CanLift()
         {
             if (Active || Plugin.InLobby || GiantessManager.Instance == null || PlayerDriver.LocalPlayer == null || Camera.main == null || Carry.Active) return false;
-            var gg = GiantessManager.GetFirstGiantess;
+            var gg = Aimed();
             if (gg == null || gg.animator == null || GateWalk.IsCrawling(gg)) return false;   // a pose (sit, feeding kneel) is ended when you lift her
-            if (Vector3.Distance(PlayerDriver.GetPlayerPosition(), gg.transform.position) > Mathf.Max(reach.Value, gg.scale * 30f * 0.25f)) return false;   // a bigger her: her middle is further from her feet
+            if (Dist(gg) > Mathf.Max(reach.Value, gg.scale * 30f * 0.25f)) return false;   // a bigger her: her middle is further from her feet
             if (Weak.InLap) return false;   // not before the wake-up talk is over
             // only while you look at her
             if (!LookingAt(gg)) return false;
@@ -102,10 +127,125 @@ namespace Manabound
             return Carry.HeadHeight(gg) <= you * maxHeight.Value && gg.scale * 30f <= MaxMetres;
         }
         internal static KeyCode Key => key.Value;
+        private static ConfigEntry<string> heavyRed, heavyBlue;
+        private static string HeavyFor(Giantess x)
+        {
+            var who = x.dialogue != null ? x.dialogue.character : CharacterType.None;
+            return who == CharacterType.RedTwin ? heavyRed.Value : who == CharacterType.BlueTwin ? heavyBlue.Value : heavyLine.Value;
+        }
+
+        /// <summary>The second one into your other arm: Brawny only, both at most TwoMaxMetres; same pose, further out.</summary>
+        private bool TryLiftSecond(Giantess o)
+        {
+            if (ShrinkAlong.Tiny(o) != ShrinkAlong.Tiny(g)) return false;   // only one of them shrank with you
+            if (ShrinkAlong.Real(o) * 30f > twoMax.Value || ShrinkAlong.Real(g) * 30f > twoMax.Value) { Plugin.Log.LogInfo($"lift: two only up to {twoMax.Value:0.0} m each"); return false; }
+            if (Dist(o) > Mathf.Max(reach.Value, o.scale * 30f * 0.25f) || GateWalk.IsCrawling(o)) return false;
+            Weak.EndOther(o);
+            if (CrawlTest.Active && CrawlTest.Instance.Target == o) CrawlTest.Instance.Kill();
+            stance2 = CrawlAnim.Snapshot(o);
+            Carry.Instance.SwitchToIdle(o);
+            CrawlAnim.Limbs(o, true);
+            var clip = CrawlAnim.BundleClip("manabound_cradle");
+            if (clip == null) { CrawlAnim.Limbs(o, false); return false; }
+            c2 = new CrawlAnim(o.animator, clip, clip, clip) { Floating = true }; c2.Begin();
+            g2 = Second = o;
+            IgnoreEachOther(g, o, true);
+            NoContact(o, true);
+            weight = Mathf.Max(weight, Mathf.InverseLerp(2.6f, 8f, (ShrinkAlong.Real(g) + ShrinkAlong.Real(o)) * 30f));   // both of them weigh on you
+            CarrySpeed *= 0.85f;
+            Plugin.Log.LogInfo($"lift: {o.name} in your other arm");
+            return true;
+        }
+
+        /// <summary>In your arms her body touches nothing solid: between boxes or in a narrow spot it shoved them and you about.</summary>
+        private static readonly System.Collections.Generic.Dictionary<Collider, LayerMask> untouched = new System.Collections.Generic.Dictionary<Collider, LayerMask>();
+        private static void NoContact(Giantess a, bool on)
+        {
+            if (a == null) return;
+            IgnorePlayer(a, on);
+            foreach (var x in a.GetComponentsInChildren<Collider>(true))
+            {
+                if (x == null) continue;
+                if (on) { if (!x.isTrigger && !untouched.ContainsKey(x)) { untouched[x] = x.excludeLayers; x.excludeLayers = ~0; } }
+                else if (untouched.TryGetValue(x, out var was)) { x.excludeLayers = was; untouched.Remove(x); }
+            }
+        }
+
+        private static void IgnorePlayer(Giantess a, bool ignore)
+        {
+            var pl = PlayerDriver.LocalPlayer; if (a == null || pl == null) return;
+            var cp = pl.GetComponentsInChildren<Collider>(true);
+            foreach (var x in a.GetComponentsInChildren<Collider>(true)) foreach (var y in cp) if (x != null && y != null) Physics.IgnoreCollision(x, y, ignore);
+        }
+
+        /// <summary>Carrying two: their colliders do not push each other apart (they overlap in your arms).</summary>
+        private static void IgnoreEachOther(Giantess a, Giantess b, bool ignore)
+        {
+            var ca = a.GetComponentsInChildren<Collider>(true); var cb = b.GetComponentsInChildren<Collider>(true);
+            foreach (var x in ca) foreach (var y in cb) if (x != null && y != null) Physics.IgnoreCollision(x, y, ignore);
+            Plugin.Log.LogInfo($"lift: collisions between them {(ignore ? "off" : "on")} ({ca.Length}x{cb.Length})");
+        }
+
+        /// <summary>The second one: the first one turned round 180 degrees, a little further out in front.</summary>
+        private void PlaceSecond(Transform cam)
+        {
+            if (g2 == null) return;
+            Vector3 f = Vector3.ProjectOnPlane(cam.forward, Vector3.up); if (f.sqrMagnitude < 1e-4f) f = cam.up;
+            var frame = Quaternion.LookRotation(f.normalized, Vector3.up); var inv = Quaternion.Inverse(frame);
+            // the same pose turned round (180 deg: her head on the other side), her hips on the first one's, a little further out
+            var hips = g.animator.GetBoneTransform(HumanBodyBones.Hips);
+            g2.transform.SetPositionAndRotation(g.transform.position, Quaternion.AngleAxis(180f, Vector3.up) * g.transform.rotation);
+            var hips2 = g2.animator.GetBoneTransform(HumanBodyBones.Hips);
+            if (hips != null && hips2 != null) g2.transform.position += hips.position + frame * Vector3.forward * twoSpread.Value * ShrinkAlong.Factor - hips2.position;
+            // the same height: her head as high as the first one's (the first one's pose leans with your turns, the copy does not)
+            Transform h1 = g.animator.GetBoneTransform(HumanBodyBones.Head), h2 = g2.animator.GetBoneTransform(HumanBodyBones.Head);
+            if (h1 != null && h2 != null) g2.transform.position += Vector3.up * (h1.position.y - h2.position.y);
+            // both turned a little (seen from above): the one whose head is on your left clockwise, the other one counter-clockwise
+            if (h1 == null || h2 == null) return;
+            Vector3 r = frame * Vector3.right;
+            bool firstLeft = Vector3.Dot(h1.position - h2.position, r) < 0f;
+            Turn(g, firstLeft ? twoLeftTurn.Value : -twoRightTurn.Value);
+            Turn(g2, firstLeft ? -twoRightTurn.Value : twoLeftTurn.Value);
+            (firstLeft ? g2 : g).transform.position += Vector3.up * twoRightUp.Value * ShrinkAlong.Factor;   // the right one a little higher, as if on the other's lap
+            // the pair together round you (+ = clockwise seen from above), so they sit evenly on screen
+            var q = Quaternion.AngleAxis(twoPairTurn.Value, Vector3.up);
+            foreach (var x in new[] { g, g2 })
+                x.transform.SetPositionAndRotation(cam.position + q * (x.transform.position - cam.position) - f.normalized * twoNear.Value * ShrinkAlong.Factor, q * x.transform.rotation);
+        }
+
+        /// <summary>Turns her round the vertical axis through her hips (+ = clockwise seen from above).</summary>
+        private static void Turn(Giantess x, float deg)
+        {
+            var hp = x.animator.GetBoneTransform(HumanBodyBones.Hips);
+            Vector3 pivot = hp != null ? hp.position : x.transform.position;
+            var q = Quaternion.AngleAxis(deg, Vector3.up);
+            x.transform.SetPositionAndRotation(pivot + q * (x.transform.position - pivot), q * x.transform.rotation);
+        }
+
+        /// <summary>The one you look at (the duo: the nearer of those in view), else the nearest.</summary>
+        internal static Giantess Aimed(Giantess except = null)
+        {
+            var gm = GiantessManager.Instance;
+            if (gm == null) return null;
+            Vector3 me = PlayerDriver.GetPlayerPosition();
+            var all = gm.giantesses.Where(x => x != null && x != except && x.animator != null).OrderBy(x => (x.transform.position - me).sqrMagnitude).ToList();
+            return all.FirstOrDefault(LookingAt) ?? all.FirstOrDefault();
+        }
 
         /// <summary>The Brawny class: slower stamina use and less slowdown while carrying her.</summary>
         internal static bool Brawny => PlayerDriver.LocalPlayer != null && PlayerDriver.LocalPlayer.playerClass is LevelPlayerClassBrawny;
         internal static float MaxMetres => Brawny ? normalMax.Value : Mathf.Min(plainMax.Value, normalMax.Value);   // 6-8.5 m, the heaviest carry, is Brawny's
+
+        /// <summary>Somewhere in front of you, up or down does not matter: the one in your arms hides the second one, so you cannot aim at her.</summary>
+        private static bool InFront(Giantess x)
+        {
+            if (Camera.main == null) return false;
+            var c = Camera.main.transform;
+            Vector3 f = Vector3.ProjectOnPlane(c.forward, Vector3.up); if (f.sqrMagnitude < 0.01f) f = c.up;
+            var hips = x.animator != null && x.animator.isHuman ? x.animator.GetBoneTransform(HumanBodyBones.Hips) : null;
+            Vector3 to = Vector3.ProjectOnPlane((hips != null ? hips.position : x.transform.position) - c.position, Vector3.up);
+            return to.magnitude < 0.5f || Vector3.Angle(f, to) <= 80f;
+        }
 
         /// <summary>The camera points at her body (roughly).</summary>
         internal static bool LookingAt(Giantess gg)
@@ -124,7 +264,9 @@ namespace Manabound
         private void Update()
         {
             if (Plugin.InLobby || PlayerDriver.LocalPlayer == null || GiantessManager.Instance == null) { if (Active) Drop(); return; }
-            if (Active && PlayerDriver.LocalPlayer.playerScale != null && liftScale > 0f && Mathf.Abs(PlayerDriver.LocalPlayer.playerScale.GetModifiedValue / liftScale - 1f) > 0.1f)
+            ShrinkAlong.Tick();
+            if (Active && !ShrinkAlong.Tiny(g)) { ShrinkAlong.Join(liftYou, g, g2); ShrinkAlong.Tick(); }
+            if (Active && !ShrinkAlong.Tiny(g) && PlayerDriver.LocalPlayer.playerScale != null && liftScale > 0f && Mathf.Abs(PlayerDriver.LocalPlayer.playerScale.GetModifiedValue / liftScale - 1f) > 0.1f)
             { Plugin.Log.LogInfo("lift: your size changed (shrink house?), you put her down"); Drop(); return; }
             if (Active)
             {
@@ -139,10 +281,10 @@ namespace Manabound
                 if (!heavySaid && weight > 0f && ps != null && ps.charge < ps.GetMaxCharge * 0.5f)
                 {
                     heavySaid = true;
-                    if (g != null && !string.IsNullOrEmpty(heavyLine.Value) && Time.time - lastHeavy > heavyCooldown.Value)
+                    if (g != null && !string.IsNullOrEmpty(HeavyFor(g)) && Time.time - lastHeavy > heavyCooldown.Value)
                     {
                         lastHeavy = Time.time;
-                        var all = heavyLine.Value.Split('|');
+                        var all = HeavyFor(g).Split('|');
                         var part = all[Random.Range(0, all.Length)].Trim().Split(':');
                         var eye = ExpressionEnum.EmbarrasedMax; var mouth = ExpressionEnum.MouthE;
                         if (part.Length > 1) System.Enum.TryParse(part[1].Trim(), out eye);
@@ -157,33 +299,42 @@ namespace Manabound
             }
             else { Exhausted = false; heavySaid = false; }
             if (!Input.GetKeyDown(key.Value) || Input.GetKey(KeyCode.RightControl) || Input.GetKey(KeyCode.RightShift)) return;
-            if (Active) { Drop(); return; }
+            if (Active)
+            {
+                var other = g2 == null && Brawny ? Aimed(g) : null;
+                if (other != null && InFront(other) && TryLiftSecond(other)) return;
+                Drop(); return;
+            }
             if (Weak.InLap) return;   // not during the wake-up scene
-            g = GiantessManager.GetFirstGiantess;
-            if (g == null || g.animator == null || (CrawlTest.Active && !Weak.Sitting) || Carry.Active) return;
+            g = Aimed();
+            if (g == null || g.animator == null || GateWalk.IsCrawling(g) || Carry.Active) return;
             // compare what you see: her head bone vs your eyes, both above the feet (the game's metres do not match the player's size)
             float her = Carry.HeadHeight(g), you = Camera.main != null ? Camera.main.transform.position.y - PlayerDriver.GetPlayerPosition().y : 1.6f;
             Plugin.Log.LogInfo($"lift: her head {her:0.00} m, your eyes {you:0.00} m above the ground (game size {g.scale * 30f:0.0} m)");
             if (her > you * maxHeight.Value || g.scale * 30f > MaxMetres) { Plugin.Log.LogInfo($"lift: she is too big (limit {MaxMetres:0.0} m{(Brawny ? ", Brawny" : "")})"); return; }
-            if (Vector3.Distance(PlayerDriver.GetPlayerPosition(), g.transform.position) > reach.Value) { Plugin.Log.LogInfo("lift: too far from her"); return; }
-            if (CrawlTest.Active) CrawlTest.Instance.Kill();   // sitting or kneeling: straight up into your arms
+            if (Dist(g) > Mathf.Max(reach.Value, g.scale * 30f * 0.25f)) { Plugin.Log.LogInfo("lift: too far from her"); return; }
+            Weak.EndOther(g);
+            if (CrawlTest.Active && CrawlTest.Instance.Target == g) CrawlTest.Instance.Kill();   // sitting or kneeling: straight up into your arms
             // the bigger she is the slower you carry her: full speed up to half your height, CarrySlowest at the limit
             // her weight by her real size (sitting, her head height says little): none at 1 m, full at 4.5 m
-            weight = Mathf.InverseLerp(2.6f, 8f, g.scale * 30f);   // stamina: free up to 2.6 m, slowly more, the current full rate at 8 m
+            weight = Mathf.InverseLerp(2.6f, 8f, ShrinkAlong.Real(g) * 30f);   // stamina: free up to 2.6 m, slowly more, the current full rate at 8 m
             liftScale = PlayerDriver.LocalPlayer.playerScale != null ? PlayerDriver.LocalPlayer.playerScale.GetModifiedValue : 0f;
-            CarrySpeed = Mathf.Lerp(carryLightest.Value, carrySlowest.Value, Mathf.InverseLerp(1f, 8f, g.scale * 30f));
+            if (ShrinkAlong.Tiny(g)) liftScale /= ShrinkAlong.Ratio(g);   // both small: compare with your normal size
+            liftYou = ShrinkAlong.Base(g);
+            CarrySpeed = Mathf.Lerp(carryLightest.Value, carrySlowest.Value, Mathf.InverseLerp(1f, 8f, ShrinkAlong.Real(g) * 30f));
             if (Brawny) CarrySpeed = 1f - (1f - CarrySpeed) * brawnySlow.Value;
             Plugin.Log.LogInfo($"lift: you carry her at {CarrySpeed * 100f:0}% speed");
-            if (Vector3.Distance(PlayerDriver.GetPlayerPosition(), g.transform.position) > reach.Value) { Plugin.Log.LogInfo("lift: too far from her"); return; }
+            if (Dist(g) > Mathf.Max(reach.Value, g.scale * 30f * 0.25f)) { Plugin.Log.LogInfo("lift: too far from her"); return; }
             stance = CrawlAnim.Snapshot(g);
             Carry.Instance.SwitchToIdle(g);
             CrawlAnim.Limbs(g, true);
-            Active = true;
+            Active = true; Held = g;
+            NoContact(g, true);
             ItemsOff(true);
             SetStyle(true);
             Plugin.Log.LogInfo("lift: she is in your arms");
             if (her > you) Talk.Say(g, Talk.LiftBigLines, Talk.LiftBigText.Value, true);
-            else if (lastLiftLine < -900f || (Time.time - lastLiftLine > 30f && Random.value < 0.1f)) { lastLiftLine = Time.time; Talk.Say(g, Talk.LiftLines, Talk.LiftText.Value); }   // first lift always, then 10% (at least 30 s apart)
+            else if (lastLiftLine < -900f || (Time.time - lastLiftLine > 30f && Random.value < 0.1f)) { lastLiftLine = Time.time; Talk.Lifted(g); }   // first lift always, then 10% (at least 30 s apart)
         }
 
         /// <summary>Our own cradle pose (the bundle clip, else live muscles).</summary>
@@ -374,7 +525,7 @@ namespace Manabound
         private void JumpReaction(Transform cam)
         {
             if (Time.deltaTime <= 0f) return;
-            float vy = camYPrev == 0f ? 0f : (cam.position.y - camYPrev) / Time.deltaTime;
+            float vy = camYPrev == 0f ? 0f : (cam.position.y - camYPrev) / Time.deltaTime / ShrinkAlong.Factor;
             float acc = (vy - camVy) / Time.deltaTime;
             camYPrev = cam.position.y; camVy = vy;
             bobVel += (-acc * jumpNod.Value - bob * 60f - bobVel * 5f) * Time.deltaTime;
@@ -411,7 +562,7 @@ namespace Manabound
             if (lk == null || rk == null || Time.deltaTime <= 0f) return;
             Vector3 k = (lk.position + rk.position) * 0.5f;
             Vector3 v = kneePrev == Vector3.zero ? Vector3.zero : (k - kneePrev) / Time.deltaTime;
-            Vector3 acc = (v - kneeVel) / Time.deltaTime;
+            Vector3 acc = (v - kneeVel) / Time.deltaTime / ShrinkAlong.Factor;
             kneePrev = k; kneeVel = v;
             // forward/back acceleration along her facing swings the shins the other way
             float push = Vector3.Dot(acc, g.transform.forward);
@@ -465,6 +616,7 @@ namespace Manabound
             if (!Active) return;
             if (g == null) { Active = false; ItemsOff(false); return; }
             c?.Update(Time.deltaTime);
+            c2?.Update(Time.deltaTime);
         }
 
         private void OnEnable() => Application.onBeforeRender += Place;
@@ -477,7 +629,9 @@ namespace Manabound
             if (!Active || g == null) return;
             var cam = Camera.main != null ? Camera.main.transform : null;
             if (cam == null) return;
+            if (ShrinkAlong.Tiny(g)) ShrinkAlong.Clip(ShrinkAlong.Factor);
             PlaceInner(cam);
+            PlaceSecond(cam);
             Trace(cam);
         }
 
@@ -527,7 +681,7 @@ namespace Manabound
         {
             Vector3 fwd = Vector3.ProjectOnPlane(cam.forward, Vector3.up).normalized;
             if (fwd.sqrMagnitude < 0.01f) fwd = cam.up;
-            Vector3 right = Vector3.Cross(Vector3.up, fwd), o = Offset();
+            Vector3 right = Vector3.Cross(Vector3.up, fwd), o = Offset() * ShrinkAlong.Factor;
             // upper body inertia: a spring that your turning pushes (her legs stay with you, torso and head lag and swing back)
             if (ownActive)
             {
@@ -551,7 +705,7 @@ namespace Manabound
                 ApplyOwnPose();
                 // leaning back turned her about her feet: put her hips (the seat on your arms) on the hold point instead
                 var hips = g.animator.GetBoneTransform(HumanBodyBones.Hips);
-                var oo = Offset3(ownOffset.Value) + Offset3(ownOffsetBig.Value) * Mathf.Max(0f, g.scale / Plugin.StartScale.Value - 1f);   // a bigger her: a little more to the right
+                var oo = Offset3(ownOffset.Value) + Offset3(ownOffsetBig.Value) * Mathf.Max(0f, ShrinkAlong.Real(g) / TrueSize.StartFor(g) - 1f); oo *= ShrinkAlong.Factor;   // a bigger her: a little more to the right
                 if (hips != null) g.transform.position += cam.position + fwd * oo.x + Vector3.up * oo.y + right * oo.z - hips.position;
             }
         }
@@ -570,7 +724,7 @@ namespace Manabound
             var p = PlayerDriver.LocalPlayer;
             if (p == null || p.sprint == null || weight <= 0f) return false;
             Vector3 now = PlayerDriver.GetPlayerPosition(), d = now - lastPos; d.y = 0f; lastPos = now;
-            if (Time.deltaTime <= 0f || d.magnitude / Time.deltaTime < 0.5f) return false;   // standing still: no cost
+            if (Time.deltaTime <= 0f || d.magnitude / Time.deltaTime < 0.5f * ShrinkAlong.Factor) return false;   // standing still: no cost
             float max = p.sprint.GetMaxCharge;
             p.sprint.Offset(-max * carryStamina.Value * weight * (Brawny ? brawnyStamina.Value : 1f) * Time.deltaTime, updateChargeTime: true);   // like sprinting: also holds back the refill
             return p.sprint.charge <= 0.01f;
@@ -590,6 +744,7 @@ namespace Manabound
             var inv = PlayerDriver.LocalPlayer != null ? PlayerDriver.LocalPlayer.inventoryDriver : null;
             if (off && itemsOffOn == null && inv != null) { inv.DisableActiveItemUsage(false, true); itemsOffOn = inv; }
             else if (!off && itemsOffOn != null) { if (itemsOffOn == inv) itemsOffOn.RenableActiveItemUsage(false, true); itemsOffOn = null; }
+            if (!off && inv != null) Plugin.Log.LogInfo($"lift: hands free again (game locks left on your hands: {inv.disableActiveInventoryUsage}, free slot {inv.GetAvailableInventoryItemSlot()})");
         }
 
         private void Drop()
@@ -597,14 +752,26 @@ namespace Manabound
             Active = false;
             ItemsOff(false);
             c?.End(); c = null;
+            c2?.End(); c2 = null;
+            var second = g2; g2 = null; Second = null;
+            if (second != null && g != null) { IgnoreEachOther(g, second, false); }
+            if (second != null) NoContact(second, false);
             if (g == null) return;
+            NoContact(g, false);
+            Vector3 side = Camera.main != null ? Camera.main.transform.right : Vector3.right; side.y = 0f;
+            PutDown(g, stance, second != null ? side.normalized * 0.6f : Vector3.zero);
+            if (second != null) PutDown(second, stance2, -side.normalized * 0.6f);
+        }
+
+        private void PutDown(Giantess g, CrawlAnim.Stance stance, Vector3 offset)
+        {
             var p = PlayerDriver.LocalPlayer;
             Vector3 fwd = Camera.main != null ? Vector3.ProjectOnPlane(Camera.main.transform.forward, Vector3.up).normalized : g.transform.forward;
-            Vector3 pos = (p != null ? PlayerDriver.GetPlayerPosition() : g.transform.position) + fwd * 1f;
+            Vector3 pos = (p != null ? PlayerDriver.GetPlayerPosition() : g.transform.position) + (fwd * 1f + offset) * ShrinkAlong.Factor;
             if (Physics.Raycast(pos + Vector3.up * 3f, Vector3.down, out var hit, 10f, g.giantessIK != null ? (int)g.giantessIK.floorLayerMask : ~0)) pos = hit.point;
             // indoors the ground layer is the terrain under the house: put her on the floor you stand on
-            float fl = IndoorFloor.FloorAt(pos, PlayerDriver.GetPlayerPosition().y + 1f, pos.y);
-            if (!float.IsNaN(fl) && Physics.Raycast(pos + Vector3.up * 0.3f, Vector3.up, float.MaxValue, 4096, QueryTriggerInteraction.Collide)) { pos.y = fl; IndoorFloor.Current = fl; }   // known now: her feet are planted right below (on the floor, not the terrain)
+            float fl = IndoorFloor.FloorAt(pos, PlayerDriver.GetPlayerPosition().y + ShrinkAlong.Factor, pos.y);
+            if (!float.IsNaN(fl) && IndoorFloor.Inside(g, pos)) { pos.y = fl; IndoorFloor.SetFloor(g, fl); }   // known now: her feet are planted right below (on the floor, not the terrain)
             Plugin.Log.LogInfo($"lift: put down at {pos.y:0.00} (floor {(float.IsNaN(fl) ? "none" : fl.ToString("0.00"))}, you at {PlayerDriver.GetPlayerPosition().y:0.00})");
             g.transform.SetPositionAndRotation(pos, Quaternion.LookRotation(-fwd));
             CrawlAnim.Limbs(g, false);
@@ -612,7 +779,7 @@ namespace Manabound
             Carry.Instance.SwitchToIdle(g);
             Plugin.Log.LogInfo("lift: put down");
             // put down outside, away from the paths: she walks back to them (indoors she waits)
-            if (!Physics.Raycast(pos + Vector3.up * 0.3f, Vector3.up, float.MaxValue, 4096, QueryTriggerInteraction.Collide) && GateWalk.Small(g) && !GateWalk.OnNetwork(g))
+            if (!ShrinkAlong.Tiny(g) && !Physics.Raycast(pos + Vector3.up * 0.3f, Vector3.up, float.MaxValue, 4096, QueryTriggerInteraction.Collide) && GateWalk.Small(g) && !GateWalk.OnNetwork(g))
                 GateWalk.ToPath(g, "put down");
         }
     }
@@ -630,8 +797,9 @@ namespace Manabound
         [HarmonyLib.HarmonyPrefix]
         private static bool Prefix(ArmatureCollider __instance)
         {
-            var g = GiantessManager.GetFirstGiantess;
-            if (!PlayerLift.Active && (Indoors.Breaking || !(g != null && g.scale * 30f < Plugin.NoDestroyBelow.Value))) return true;
+            if (Plugin.InLobby && !PlayerLift.Active) return true;   // missions only: the lobby keeps the game's own behaviour
+            var g = __instance.GetComponentInParent<Giantess>() ?? GiantessManager.GetFirstGiantess;
+            if (!PlayerLift.Holds(g) && (Indoors.Breaking || !(g != null && g.scale * 30f < Plugin.NoDestroyBelow.Value))) return true;
             last(__instance) = __instance.transform.position;
             return false;
         }

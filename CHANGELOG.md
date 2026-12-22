@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.2.0
+
+> **Please note:** this version adds a lot, and there are more edge cases (twins, sizes, houses, revives) than I had the time and energy to test. Some of the fixes below have not been tried in the game yet. If you run into a bug, please report it on [GitHub](https://github.com/EPIC3D/LethalFantasy-Manabound/issues), if possible with your `BepInEx\LogOutput.log`. I will try to fix what comes in for 0.2.1.
+
+- **The twins (experimental, off by default: `[Weak] TwinsToo`).** The one who killed you is the one who shrinks; the other keeps her size and goes on as usual. They are fed in turns (the turn also passes on when one has grown a step), and while both are small each food counts double. A **Brawny** character can carry both at once (up to 4 m each).
+- **Potions** can be thrown into her mouth: shield (no magic leak and a little growth for a minute), sprint (food counts double), infinite shield (she eats anything), item sight (one growth step at once). Blessed ones are stronger or last longer.
+- **Barefoot while small:** below 11 m she goes barefoot whatever footwear you chose, and puts her own back on when she has grown past it. Your saved outfit is not changed.
+- **Start size:** a shrunk giantess now starts at a natural human height (set per character in `[Size]`).
+- **Wake-up scene only once:** after you have played it to its end she just sits next to you from then on (`[Weak] WakeSceneOnce`; set `WakeSceneSeen` to false to see it again).
+- The food she wishes for counts double. She accepts up to two blessed other foods, sulking. Too big to carry, she shoves you away at the third wrong food, then says sorry.
+- Fix: sinking into the ground, hopping and falling through house floors after a revive.
+- **Shrinking together:** when a shrink house, a trap or shrinking dust makes you small with her in your arms, she shrinks with you, and you both grow back together. With nobody left to stomp the shrink house its door opens by itself after 2 minutes (`[Lift] ShrinkHouseOpens`).
+- Fix (twins): leylines and shrink houses no longer wait for a tiny twin who cannot come; the big one goes.
+- Fix (twins): the big one's own growth no longer fills the tiny one's growth bar.
+- Fix (twins): both are solid now while sitting or on all fours (you can climb into her lap), not only one of them.
+- Fix (twins): one put down in a house waits there too, whichever of them it is, until you press **F7**.
+- Fix: after a revive while she was sitting or in a pose she no longer gets stuck.
+- Fix: a small one whose food bar is already full can still grow from being fed.
+- Holding out food while she is angry calms her: she forgives you.
+- Fix: following you or being fed no longer makes her forget a leyline or a crucible orb.
+- Fix: a leyline no longer keeps taking your food after you have left its circle.
+- Fix: a statue's firework no longer follows her forever while she sits or is carried.
+
 ## 0.1.3
 
 - Improved crawl physics.

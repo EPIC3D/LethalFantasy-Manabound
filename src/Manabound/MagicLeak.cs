@@ -33,11 +33,13 @@ namespace Manabound
         private void Update()
         {
             if (Plugin.InLobby || !Plugin.SmallStart.Value || GiantessManager.Instance == null) { Clear(); return; }
-            var g = GiantessManager.GetFirstGiantess;
+            var g = Weak.Turn;
             if (g == null || g.growth == null) { Clear(); return; }
             bool growing = g.aiLogic != null && g.aiLogic.currentBehaviour is GiantessBehaviourGrow;
-            if (g.scale * 30f < 90f && !growing)
+            if (g.scale * 30f < 90f && !growing && !Potions.NoLeak && !(g.growth.growthMaxCharge > 0f && g.growth.growthCharge >= g.growth.growthMaxCharge))   // a full bar waits for its spurt
                 g.growth.growthCharge = Mathf.Max(0f, g.growth.growthCharge - leak.Value * Factor(g) * Time.deltaTime);
+            else if (g.scale * 30f < 90f && !growing && !g.growth.disableGrowth)
+                g.growth.UpdateScaleGrowthHelper(Potions.Growth(g) * Time.deltaTime);   // shield potion: a little growth by itself
             Sparks(g);
             if (!Empty(g) || Weak.InLap) { nextPain = Time.time + painMin.Value; return; }
             if (Time.time < nextPain) return;
@@ -69,7 +71,7 @@ namespace Manabound
             Vector3 d = PlayerDriver.GetPlayerPosition() - g.GetPosition(); d.y = 0f;
             float dist = Mathf.Max(0f, d.magnitude - Mathf.Max(4f, h * 1.5f));   // close by: no extra
             away = dist > 0f ? away + Time.deltaTime : Mathf.Max(0f, away - Time.deltaTime * 3f);
-            return Weak.On ? Mathf.Min(8f, 1f + dist * farSmall.Value + away * awaySmall.Value)
+            return Weak.IsWeak(g) ? Mathf.Min(8f, 1f + dist * farSmall.Value + away * awaySmall.Value)
                            : Mathf.Min(3f, 1f + dist / h * farBig.Value + away * awayBig.Value);
         }
 

@@ -24,9 +24,21 @@ namespace Manabound
         private static readonly List<(GrabbableItem item, float time, Vector3 last, float best)> flying = new List<(GrabbableItem, float, Vector3, float)>();
         private Giantess open;
         private bool posed;
+        private Giantess fed;   // the one the feeding pose was started on (the turn can pass to her twin meanwhile)
         internal static bool Inviting;   // feeding pose on or mouth open for a throw: the wish icon shows at any distance
         private float lastAim, lastOpen = -99f;
         internal static float GrowthPerFood => growth.Value;
+        private static ConfigEntry<float> bothSmall;
+        /// <summary>Several small ones to feed at once: each food counts this many times (2 = half the food is enough).</summary>
+        private static float Bonus
+        {
+            get
+            {
+                var gm = GiantessManager.Instance; if (gm == null) return 1f;
+                int n = 0; foreach (var x in gm.giantesses) if (Allowed(x)) n++;
+                return n > 1 ? Mathf.Max(1f, bothSmall.Value) : 1f;
+            }
+        }
         internal static bool Allowed(Giantess g) => enabled.Value && g != null && g.scale * 30f < maxHeight.Value;
         internal static bool Standing;   // standing still for feeding (small sizes): her AI is paused
         private string skipped;
@@ -36,6 +48,7 @@ namespace Manabound
             enabled = cfg.Bind("Feeding", "Enabled", true, "Throw food into her mouth to feed her.");
             nutrition = cfg.Bind("Feeding", "Nutrition5", 0.2f, "Hand feeding gives this share of what the item would give through the crucible (a full crucible = 100 food; each item fills it by its value). 0 = no food.");
             growth = cfg.Bind("Feeding", "Growth", 10f, "Growth bar charge per item eaten (small-size bar max = SmallGrowthBar).");
+            bothSmall = cfg.Bind("Feeding", "BothSmallBonus", 2f, "While both twins are small (below MaxHeight) each food counts this many times: 2 = half the food is enough. 1 = off.");
             mouthRadius = cfg.Bind("Feeding", "MouthRadius2", 0.22f, "Hit radius around her mouth, as a fraction of her hips-to-head size (at least 0.15 m).");
             pose = cfg.Bind("Feeding", "Poses2", "5:Crouch,18:Sit,36:Crawl", "Pose by her height when you get ready to throw: from N m on this pose (Crouch, Lap, Sit, Crawl); below the first she stands.");
             standUpAfter = cfg.Bind("Feeding", "StandUpAfter2", 12f, "She gets up this many seconds after you stop aiming.");
@@ -61,10 +74,10 @@ namespace Manabound
 
         internal static void Thrown(GrabbableItem item)
         {
-            if (!enabled.Value || item == null || item.properties == null || !item.properties.isFoodItem) return;
+            if (!enabled.Value || item == null || item.properties == null || !(item.properties.isFoodItem || Potions.Is(item))) return;
             flying.Add((item, Time.time, item.transform.position, float.MaxValue));
             // her head/body colliders would bounce it off before it reaches the mouth zone: let it pass through her
-            var g = GiantessManager.Instance != null ? GiantessManager.GetFirstGiantess : null;
+            var g = GiantessManager.Instance != null ? Weak.Turn : null;
             if (g == null) return;
             var mine = item.GetComponentsInChildren<Collider>();
             foreach (var hc in g.GetComponentsInChildren<Collider>())
@@ -96,10 +109,31 @@ namespace Manabound
             return true;
         }
 
+        private static Giantess turnOf;
+        private static float turnScale, lastScale, stillSince;
+        /// <summary>She grew a step while it was her turn (on food she had not asked for, a potion...): the other one's turn, or one of
+        /// them could be fed all the way up alone. True when the turn has passed on.</summary>
+        private static bool GrewOnTurn(Giantess g)
+        {
+            if (g == null || ShrinkAlong.Tiny(g)) return false;
+            if (g != turnOf || g.scale < turnScale) { turnOf = g; turnScale = lastScale = g.scale; stillSince = Time.time; return false; }   // a new turn, or shrunk by a revive
+            if (!Mathf.Approximately(g.scale, lastScale)) { lastScale = g.scale; stillSince = Time.time; }
+            if (g.scale < turnScale * 1.1f || Time.time - stillSince < 0.5f || (g.aiLogic != null && g.aiLogic.currentBehaviour is GiantessBehaviourGrow)) return false;   // let her finish
+            turnScale = g.scale;
+            bool other = false;
+            foreach (var x in GiantessManager.Instance.giantesses) if (x != null && x != g && Allowed(x)) other = true;
+            if (!other) return false;   // nobody else to feed
+            Plugin.Log.LogInfo($"feeding: {g.name} grew to {g.scale * 30f:0.0} m on her turn");
+            FoodWish.Ate(); Weak.NextTurn(); FoodWish.Pick();
+            return true;
+        }
+
         private void Update()
         {
             if (!enabled.Value || Plugin.InLobby || GiantessManager.Instance == null) { SetOpen(null); flying.Clear(); Standing = posed = Inviting = false; return; }
-            var g = GiantessManager.GetFirstGiantess;
+            var g = Weak.Turn;
+            if (GrewOnTurn(g)) g = Weak.Turn;
+            if (posed && fed != g) EndPose("the turn passed on");
             var p = PlayerDriver.LocalPlayer;
             if (g == null || p == null || g.scale * 30f >= maxHeight.Value || !Mouth(g, out var mouth, out float u)) { SetOpen(null); flying.Clear(); Standing = Inviting = false; return; }
 
@@ -138,9 +172,12 @@ namespace Manabound
                 bool face = dh < 0.32f * u + itemR && Vector3.Dot(now - lastHead, lastFwd) > -0.1f * u;
                 if (d > r + itemR && !face) continue;   // swept: a fast item may pass the mouth between frames
                 flying.RemoveAt(i);
+                if (Potions.Is(item)) { Potions.Drink(g, item); continue; }   // no meal: wish and turn stay
                 if (!FoodWish.Accepts(item)) { FoodWish.Spit(g, item, mouth, u); continue; }
-                Eat(g, item);
-                FoodWish.Ate(); FoodWish.Pick();
+                bool sulk = FoodWish.GivesIn(item);
+                Eat(g, item, FoodWish.Portions(item), sulk);
+                if (sulk) { FoodWish.Sulk(g); continue; }   // the wish stays
+                FoodWish.Ate(); Weak.NextTurn(); FoodWish.Pick();
             }
         }
 
@@ -154,21 +191,23 @@ namespace Manabound
             string want = PoseFor(g.scale * 30f);
             if (near && !posed)
             {
-                string why = CrawlTest.Active ? "another pose is on" : Carry.Active ? "carrying" : PlayerLift.Active ? "in your arms"
+                string why = Weak.OtherSits(g) ? "she sits already" : CrawlTest.Active ? "another pose is on" : Carry.Active ? "carrying" : PlayerLift.Active ? "in your arms"
                      : GateWalk.IsCrawling(g) ? "crawling through a gate" : null;
+                bool cross = FoodWish.Cross(g);
                 if (why == null && string.IsNullOrEmpty(want))
                 {
+                    fed = g;
                     stance = CrawlAnim.Snapshot(g);
                     Carry.Instance.SwitchToIdle(g);   // small: she just stands still
                     Standing = posed = turning = true;
                     Plugin.Log.LogInfo("feeding: she stands still for you");
-                    Talk.Say(g, Talk.FeedReady);
+                    if (cross) FoodWish.Forgive(g); else Talk.Say(g, Talk.FeedReady);
                 }
                 else if (why == null)
                 {
-                    posed = turning = ct.StartPose(want);
+                    fed = g; posed = turning = ct.StartPose(want, g);
                     if (!posed) why = "pose " + want + " could not start";
-                    else { Plugin.Log.LogInfo("feeding: pose " + want); Talk.Say(g, Talk.FeedReady); }
+                    else { Plugin.Log.LogInfo("feeding: pose " + want); if (cross) FoodWish.Forgive(g); else Talk.Say(g, Talk.FeedReady); }
                 }
                 if (why != null && why != skipped) Plugin.Log.LogInfo("feeding: no pose, " + why);
                 skipped = why;
@@ -192,18 +231,23 @@ namespace Manabound
             }
             bool full = g.growth != null && g.growth.growthCharge >= g.growth.growthMaxCharge;   // growth bar full: up at once, she grows
             if (full || Time.time - lastAim > standUpAfter.Value)
-            {
-                if (Standing) { if (turnedAt > 0f) CrawlAnim.RegroundStance(g, stance); Standing = false; } else ct.Stop();
-                posed = false;
-                Plugin.Log.LogInfo("feeding: done, she goes on");
-            }
+                EndPose("done");
+        }
+
+        private void EndPose(string why)
+        {
+            var ct = CrawlTest.Instance;
+            if (Standing) { if (turnedAt > 0f && fed != null) CrawlAnim.RegroundStance(fed, stance); }
+            else if (ct != null && CrawlTest.Active && ct.Target == fed) ct.Stop();
+            Standing = posed = turning = false; turnedAt = -1f; fed = null;
+            Plugin.Log.LogInfo($"feeding: {why}, she goes on");
         }
 
         private void LateUpdate()
         {
             ShowMarker();
             if (!posed || Standing || !CrawlTest.Active || CrawlTest.Instance?.Pose != "Crawl") return;
-            var g = GiantessManager.GetFirstGiantess;
+            var g = fed;
             var head = g != null && g.animator != null && g.animator.isHuman ? g.animator.GetBoneTransform(HumanBodyBones.Head) : null;
             if (head != null) head.rotation = Quaternion.AngleAxis(crawlHeadDown.Value, g.transform.right) * head.rotation;
         }
@@ -254,19 +298,21 @@ namespace Manabound
             return 100f * item.GetModifiedValue() / need;
         }
 
-        private static void Eat(Giantess g, GrabbableItem item)
+        private static void Eat(Giantess g, GrabbableItem item, float portions, bool sulk)
         {
-            float food = nutrition.Value * CrucibleFood(item); int worth = item.GetModifiedValue();
+            float bonus = Bonus * portions * Potions.FoodTimes, food = nutrition.Value * CrucibleFood(item) * bonus; int worth = item.GetModifiedValue();
             item.DestroyInteractable();
             var gr = g.growth;
             if (gr != null)
             {
-                gr.UpdateScaleGrowth(growth.Value, bypassMax: true);   // before the food: a full food bar disables growth
+                // straight to her: the game's own way gives a quarter to the bigger twin (its catch-up rule, 75% / 25%)
+                // a full food bar (kept through a revive) must not leave a small one small for good
+                if (!gr.disableGrowth || (!gr.reachedScaleCap && g.scale * 30f < 89.9f)) gr.UpdateScaleGrowthHelper(growth.Value * bonus * gr.growthSpeed, bypassMax: true);   // before the food: a full food bar disables growth
                 bool full = gr.AddNutrition(food);
-                Talk.Say(g, full ? Talk.FeedFull : gr.currentNutrition >= 0.8f * gr.targetNutrition ? Talk.FeedNearlyFull : Talk.FeedEat, null, force: full);
+                if (full || !sulk) Talk.Say(g, full ? Talk.FeedFull : gr.currentNutrition >= 0.8f * gr.targetNutrition ? Talk.FeedNearlyFull : Talk.FeedEat, null, force: full);
             }
             g.PlayFresnelSmall();
-            Plugin.Log.LogInfo($"feeding: she ate {item.name} worth {worth} (+{food:0.0} food) (growth {gr?.growthCharge:0.0}/{gr?.growthMaxCharge:0.0}, food {gr?.currentNutrition:0.0}/{gr?.targetNutrition:0.0})");
+            Plugin.Log.LogInfo($"feeding: she ate {item.name} worth {worth} (+{food:0.0} food, x{bonus:0.#}) (growth {gr?.growthCharge:0.0}/{gr?.growthMaxCharge:0.0}, food {gr?.currentNutrition:0.0}/{gr?.targetNutrition:0.0})");
         }
 
         private void SetOpen(Giantess g)

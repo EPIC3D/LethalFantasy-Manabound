@@ -20,38 +20,47 @@ namespace Manabound
         private static IEnumerable<(MagicaCloth c, float f)> Clothes()
         {
             var breasts = new HashSet<MagicaCloth>(BreastTest.Breasts());
-            foreach (var b in breasts) yield return (b, inertia.Value);
-            var g = GiantessManager.GetFirstGiantess;
-            if (g == null) yield break;
-            var skirt = g.giantessIK != null && g.giantessIK.skirt != null ? g.giantessIK.skirt.skirtCloth : null;
-            foreach (var c in g.GetComponentsInChildren<MagicaCloth>())
-                if (!breasts.Contains(c) && c != skirt) yield return (c, hairInertia.Value);
+            foreach (var g in new[] { PlayerLift.Held, PlayerLift.Second })
+            {
+                if (!PlayerLift.Holds(g)) continue;   // only the one(s) in your arms
+                var skirt = g.giantessIK != null && g.giantessIK.skirt != null ? g.giantessIK.skirt.skirtCloth : null;
+                foreach (var c in g.GetComponentsInChildren<MagicaCloth>())
+                    if (c != skirt) yield return (c, breasts.Contains(c) ? inertia.Value : hairInertia.Value);
+            }
         }
 
         private struct Saved { public Transform anchor; public float anchorInertia, world, local; }
         private readonly Dictionary<MagicaCloth, Saved> saved = new Dictionary<MagicaCloth, Saved>();
-        private bool on;
+        private Giantess first, second;
 
         private void LateUpdate()
         {
-            if (PlayerLift.Active == on) return;
-            on = PlayerLift.Active;
+            Giantess a = PlayerLift.Active ? PlayerLift.Held : null, b = PlayerLift.Active ? PlayerLift.Second : null;
+            if (ReferenceEquals(a, first) && ReferenceEquals(b, second)) return;
+            first = a; second = b;
+            // back to normal, then damp whoever is in your arms now
+            foreach (var kv in saved)
+            {
+                if (kv.Key == null) continue;
+                var d = kv.Key.SerializeData.inertiaConstraint; var s = kv.Value;
+                d.anchor = s.anchor; d.anchorInertia = s.anchorInertia; d.worldInertia = s.world; d.localInertia = s.local;
+                kv.Key.SetParameterChange();
+            }
+            saved.Clear();
             foreach (var (c, f) in Clothes())
             {
                 var d = c.SerializeData.inertiaConstraint;
-                if (on)
                 {
-                    if (!saved.ContainsKey(c)) saved[c] = new Saved { anchor = d.anchor, anchorInertia = d.anchorInertia, world = d.worldInertia, local = d.localInertia };
+                    saved[c] = new Saved { anchor = d.anchor, anchorInertia = d.anchorInertia, world = d.worldInertia, local = d.localInertia };
                     var g = c.GetComponentInParent<Giantess>();
                     d.anchor = g != null ? g.transform : d.anchor;
                     d.anchorInertia = f;
                     d.worldInertia = saved[c].world * f;
                     d.localInertia = saved[c].local * f;
                 }
-                else if (saved.TryGetValue(c, out var s)) { d.anchor = s.anchor; d.anchorInertia = s.anchorInertia; d.worldInertia = s.world; d.localInertia = s.local; }
                 c.SetParameterChange();
             }
-            Plugin.Log.LogInfo("lift: cloth inertia " + (on ? "damped" : "restored"));
+            Plugin.Log.LogInfo("lift: cloth inertia " + (a != null ? "damped" : "restored"));
         }
     }
 }

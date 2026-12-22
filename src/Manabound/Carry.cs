@@ -195,6 +195,7 @@ namespace Manabound
             var ai = gts.aiLogic;
             var b = ai?.GetBehaviour(t);
             if (b == null) return;
+            Jobs.GiveBack(ai);
             try { ai.currentBehaviour?.BehaviourEnd(ai); } catch (Exception e) { Log("BehaviourEnd: " + e.Message); }
             ai.previousBehaviour = ai.currentBehaviour;
             ai.nextBehaviourQueue = default;
@@ -461,12 +462,12 @@ namespace Manabound
     [HarmonyLib.HarmonyPatch(typeof(GrabFoot), nameof(GrabFoot.CanMainInteract))]
     internal static class NoGrabWhileCarrying
     {
-        private static void Postfix(ref bool __result)
+        private static void Postfix(GrabFoot __instance, ref bool __result)
         {
             if (!__result) return;
-            var g = GiantessManager.Instance != null ? GiantessManager.GetFirstGiantess : null;
+            var g = __instance.giantess != null ? __instance.giantess : GiantessManager.Instance != null ? GiantessManager.GetFirstGiantess : null;   // the one whose foot it is
             bool lobby = SetupManager.Instance != null && SetupManager.Instance.isLobby;
-            if (PlayerLift.Active || Carry.Active || (!lobby && g != null && g.scale * 30f < 90f && (!CrawlTest.Active || g.scale * 30f < 24f))) __result = false;   // no foot climbing while carried / carrying, nor below 90 m unless she kneels / crawls (feeding) – the size limit is not for the lobby
+            if (PlayerLift.Active || Carry.Active || (!lobby && g != null && g.scale * 30f < 90f && (!(CrawlTest.Active && CrawlTest.Instance != null && CrawlTest.Instance.Target == g) || g.scale * 30f < 24f))) __result = false;   // no foot climbing while carried / carrying, nor below 90 m unless she kneels / crawls (feeding) – the size limit is not for the lobby
         }
     }
 }

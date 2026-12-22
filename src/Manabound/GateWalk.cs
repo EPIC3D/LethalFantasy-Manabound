@@ -48,7 +48,7 @@ namespace Manabound
         internal static void ResetState() { crawls.Clear(); CrawlMode = false; modeG = null; Follow = PlayerElsewhere = ComeHere = false; Goal = null; FollowOff = false; }
         private static Giantess modeG;
 
-        private static bool Akipo(Giantess g) => g != null && g.dialogue != null && g.dialogue.character == CharacterType.Akipo;
+        internal static bool Akipo(Giantess g) => g != null && g.dialogue != null && g.dialogue.character == CharacterType.Akipo;
         /// <summary>She walks the path network: small enough, or crawl mode in a mission.</summary>
         private static bool Roams(Giantess g) => Small(g) || (CrawlMode && Akipo(g) && SetupManager.Instance != null && !SetupManager.Instance.isLobby);
 
@@ -501,7 +501,7 @@ namespace Manabound
         private static float lastComeLine;
         private static void CallHer(bool talk)
         {
-            var g = GiantessManager.GetFirstGiantess;
+            var g = Walker() ?? GiantessManager.GetFirstGiantess;
             var ai = g != null ? g.aiLogic : null;
             if (ai == null) return;
             if (g.scale * 30f >= 90f) { Plugin.Log.LogInfo("come here: not from 90 m on (normal play)"); return; }
@@ -541,14 +541,17 @@ namespace Manabound
         {
             if (Time.time < nextFollow) return;
             nextFollow = Time.time + 0.5f;
-            var g = GiantessManager.GetFirstGiantess;
-            if (g == null || Carry.Active || g.scale * 30f >= 90f || (GateWalk.Small(g) && GateWalk.PlayerElsewhere) || GateWalk.IsCrawling(g) || PlayerLift.Active || CrawlTest.Active || Indoors.Waiting || Feeding.Standing) { goalSet = false; return; }
+            var g = Walker() ?? GiantessManager.GetFirstGiantess;
+            if (g != followed) { followed = g; goalSet = false; }
+            if (g == null || Carry.Active || g.scale * 30f >= 90f || (GateWalk.Small(g) && GateWalk.PlayerElsewhere) || GateWalk.IsCrawling(g) || PlayerLift.Active || CrawlTest.Active || (Indoors.Waiting && g == GiantessManager.GetFirstGiantess) || Feeding.Standing || (g.aiLogic.currentBehaviour is GiantessBehaviourGrow)) { goalSet = false; return; }
             Vector3 me = PlayerDriver.GetPlayerPosition(), her = g.GetPosition();
             Vector3 d = me - her; d.y = 0f;
             float near = Mathf.Max(2f, Carry.HeadHeight(g) * 1.2f);
             if (d.magnitude < near * 1.6f) { goalSet = false; return; }
             Vector3 goal = me - d.normalized * near;
             if (goalSet && Vector3.Distance(goal, lastGoal) < near * 0.5f && g.aiLogic.currentBehaviour == g.gtsBehWalkingScript) return;   // still on its way
+            // a small twin has no gate paths: with a house or wall in between she stays (or wanders on her own)
+            if (!GateWalk.Akipo(g) && g.scale <= Plugin.CrawlMaxScale.Value && !GateWalk.Clear(g, goal)) { goalSet = false; return; }
             if (GateWalk.Small(g) && !GateWalk.Clear(g, goal))   // bigger she steps over the walls (and houses break)
             {
                 // a wall or house in between: never through it; the paths (and their gates) bring her round,
@@ -565,12 +568,21 @@ namespace Manabound
             GateWalk.WalkTo(g, goal);
         }
         private float blockedRetry;
+        private Giantess followed;
+
+        /// <summary>The one who follows / comes when called: below 90 m and able to walk. With the twins not always the first.</summary>
+        private static Giantess Walker()
+        {
+            var gm = GiantessManager.Instance; if (gm == null) return null;
+            foreach (var x in gm.giantesses) if (x != null && x.aiLogic != null && x.scale * 30f < 90f && !Weak.IsWeak(x) && Weak.StoryFor(x)) return x;
+            return null;
+        }
 
         private void Update()
         {
             if (Plugin.InLobby) return;   // missions only
             GateWalk.Tick(Time.deltaTime);
-            if (Weak.On) return;   // too weak to walk: no follow / come here
+            if (Weak.On && Walker() == null) return;   // too weak to walk: no follow / come here
             if (Input.GetKeyDown(Plugin.ComeKey.Value)) { Indoors.Called = true; CallHer(); }
             if (Input.GetKeyDown(Plugin.FollowKey.Value))
             {
@@ -580,9 +592,9 @@ namespace Manabound
                 Plugin.Log.LogInfo("follow " + (GateWalk.Follow ? "ON" : "OFF"));
             }
             // after the small-size story she follows you by default below 90 m (F6 turns it off), so her magic leaks less
-            if (!GateWalk.Follow && !GateWalk.FollowOff && Weak.StoryRun && !Carry.Active)
+            if (!GateWalk.Follow && !GateWalk.FollowOff && (Weak.StoryRun || GiantessManager.Instance != null && GiantessManager.Instance.giantesses.Any(x => x != null && !GateWalk.Akipo(x) && Weak.StoryFor(x))) && !Carry.Active)
             {
-                var gf = GiantessManager.GetFirstGiantess;
+                var gf = Walker();
                 if (gf != null && gf.scale * 30f < 90f) { GateWalk.Follow = true; Plugin.Log.LogInfo("follow ON (default)"); }
             }
             if (GateWalk.Follow) DirectFollow();

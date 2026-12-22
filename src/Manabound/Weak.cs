@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+using System.Linq;
 using BepInEx.Configuration;
 using HarmonyLib;
 using UnityEngine;
@@ -11,7 +13,7 @@ namespace Manabound
     {
         private static ConfigEntry<float> below;
         private static ConfigEntry<string> spot;
-        private static ConfigEntry<bool> wakeScene;
+        private static ConfigEntry<bool> wakeScene, sceneOnce, sceneSeen;
         private static ConfigEntry<float> lapHold;
         private static ConfigEntry<float> lapDark;
         private static ConfigEntry<string> lapCam;
@@ -85,9 +87,12 @@ namespace Manabound
         internal static bool InLap => lapT >= 0f;
         internal static void Bind(ConfigFile cfg)
         {
+            twins = cfg.Bind("Weak", "TwinsToo", false, "Experimental: the small-size story also for the twins (only one of them shrinks; feet and ground not tuned).");
             below = cfg.Bind("Weak", "WeakBelow", 4f, "Below this height (m) she cannot walk: she sits and waits to be carried.");
             spot = cfg.Bind("Weak", "WakeSpot", "0.9,1.3", "Where she sits when you wake up: right,forward of you (m).");
             wakeScene = cfg.Bind("Weak", "WakeScene", true, "Mission start and revive while small: you wake up with your head in her lap, looking up at her.");
+            sceneOnce = cfg.Bind("Weak", "WakeSceneOnce", true, "Once you have played the wake-up scene to its end it is skipped from then on: she just sits next to you (as the twins do). false = every time.");
+            sceneSeen = cfg.Bind("Weak", "WakeSceneSeen", false, "Set by the mod when you have played the wake-up scene to its end. false = play it once more.");
             lapHold = cfg.Bind("Weak", "LapSeconds", 20f, "Seconds of her caressing until your stamina and health are full again: then Space / W gets you up (by yourself 3 s later).");
             lapDark = cfg.Bind("Weak", "LapDark", 2.5f, "Seconds the screen stays black while she picks you up into her lap.");
             lapTilt = cfg.Bind("Weak", "LapTilt4", "80,5", "Lap view: percent from the sky towards her face (0-100), then degrees back (over your head).");
@@ -115,7 +120,7 @@ namespace Manabound
         private static bool ours, sceneDone;
         private static string pose = "Sit";
         private float next;
-        internal static void ResetState() { StoryRun = false; aloneSince = -1f; liftedOnce = wasLifted = moodSet = wasCarried = faceOn = false; growTo = 0f; standing = false; stage = 0; lines.Clear(); asked = false; rise = -1f; pose = "Sit"; black = 0f; onHand = false; ours = false; sceneDone = false; WakePending = false; lapT = -1f; }
+        internal static void ResetState() { WeakShrink.ResetTurns(); StoryRun = false; aloneSince = -1f; liftedOnce = wasLifted = moodSet = wasCarried = faceOn = false; growTo = 0f; standing = false; stage = 0; lines.Clear(); asked = false; rise = -1f; pose = "Sit"; black = 0f; onHand = false; ours = false; sceneDone = false; WakePending = false; lapT = -1f; }
 
         internal static bool On
         {
@@ -126,13 +131,16 @@ namespace Manabound
                 return g != null && g.scale * 30f < below.Value;   // too weak to walk; above it she walks, but you can still carry her (6 m, Brawny 8.5 m)
             }
         }
+        /// <summary>This one is too weak to walk (On looks at the first one only; with the twins one may be small, the other big).</summary>
+        internal static bool IsWeak(Giantess g) => g != null && !Plugin.InLobby && Plugin.SmallStart.Value && g.scale * 30f < below.Value;
+        internal static bool AnyWeak { get { var gm = GiantessManager.Instance; if (gm == null) return false; foreach (var x in gm.giantesses) if (IsWeak(x)) return true; return false; } }
         internal static bool Sitting => ours && CrawlTest.Active;
 
         /// <summary>Sitting / lap poses (with heels her bones end up lower): keep hips and feet out of the ground.</summary>
         private void LateUpdate()
         {
             if (!CrawlTest.Active || Plugin.InLobby || GiantessManager.Instance == null) return;
-            var g = GiantessManager.GetFirstGiantess;
+            var g = CrawlTest.Instance != null ? CrawlTest.Instance.Target : null;   // the posed one, not simply the first
             var an = g != null ? g.animator : null;
             if (an == null || !an.isHuman || g.scale * 30f >= 90f) return;
             var hips = an.GetBoneTransform(HumanBodyBones.Hips);
@@ -145,8 +153,80 @@ namespace Manabound
             if (need > 0f) hips.position += Vector3.up * need;
         }
 
+        // ---- the others (duo): each one too weak to walk sits as well (our pose system runs one pose; these are their own) ----
+        private static readonly Dictionary<Giantess, CrawlAnim> others = new Dictionary<Giantess, CrawlAnim>();
+        private static float nextOthers;
+        internal static bool OtherSits(Giantess g) => g != null && others.ContainsKey(g);
+        internal static void EndOther(Giantess g)
+        {
+            if (g == null || !others.TryGetValue(g, out var c)) return;
+            c.End(); CrawlAnim.Limbs(g, false); others.Remove(g);
+        }
+
+        private static readonly Dictionary<Giantess, float> otherGrowTo = new Dictionary<Giantess, float>();
+
+        /// <summary>As GrowSitting, for the ones sitting through Others: full growth bar = she grows right there to the next step.</summary>
+        private static void GrowOthers()
+        {
+            foreach (var x in others.Keys)
+            {
+                var gr = x != null ? x.growth : null;
+                if (gr == null || ShrinkAlong.Tiny(x) || otherGrowTo.ContainsKey(x) || gr.growthMaxCharge <= 0f || gr.growthCharge < gr.growthMaxCharge) continue;
+                gr.growthCharge -= gr.growthMaxCharge;
+                gr.wantsToGrowTrigger = false;
+                otherGrowTo[x] = Indoors.NextStep(x.scale);
+                Plugin.Log.LogInfo($"weak: {x.name} full growth bar while sitting: growing to {otherGrowTo[x] * 30f:0.0} m");
+            }
+            if (otherGrowTo.Count == 0) return;
+            foreach (var kv in otherGrowTo.ToList())
+            {
+                var x = kv.Key;
+                if (x == null) { otherGrowTo.Remove(x); continue; }
+                if (ShrinkAlong.Tiny(x)) continue;
+                x.scale = Mathf.MoveTowards(x.scale, kv.Value, Mathf.Max(0.01f, kv.Value * 0.25f) * Time.deltaTime);
+                x.UpdateScale();
+                if (x.scale >= kv.Value) { otherGrowTo.Remove(x); Plugin.Log.LogInfo($"weak: {x.name} grown to {x.scale * 30f:0.0} m"); }
+            }
+        }
+
+        private static void Others()
+        {
+            if (!Plugin.InLobby) GrowOthers();
+            var gm = GiantessManager.Instance;
+            if (others.Count > 0) foreach (var kv in others.ToList())
+            {
+                var x = kv.Key;
+                if (x == null) { kv.Value.End(); others.Remove(x); continue; }   // gone with a revive
+                if (x.scale * 30f >= below.Value) kv.Value.WantStop = true;   // strong enough: she gets up
+                if (kv.Value.Update(Time.deltaTime)) continue;
+                CrawlAnim.Limbs(x, false); Carry.Instance.SwitchToIdle(x); others.Remove(x);
+                Plugin.Log.LogInfo($"weak: {x.name} gets up");
+            }
+            if (gm == null || Plugin.InLobby || Time.time < nextOthers || gm.giantesses.Count < 2) return;
+            nextOthers = Time.time + 0.3f;
+            foreach (var x in gm.giantesses)
+            {
+                if (x == null || x.animator == null || !StoryFor(x)) continue;
+                if (others.ContainsKey(x)) { Reground(x); continue; }
+                if (x.scale * 30f >= below.Value || PlayerLift.Holds(x) || (CrawlTest.Active && CrawlTest.Instance != null && CrawlTest.Instance.Target == x)) continue;
+                if (x == gm.giantesses[0]) continue;   // the first one sits through the main weak logic
+                if (x.aiLogic != null && x.aiLogic.currentBehaviour is GiantessBehaviourGrow) continue;
+                var a = x.animator;
+                AnimationClip i = CrawlTest.Clip(a, "Sit Intro"), l = CrawlTest.Clip(a, "Sit Loop"), o = CrawlTest.Clip(a, "Sit Outro");
+                if (i == null || l == null || o == null) continue;
+                var c = new CrawlAnim(a, i, l, o);
+                var xx = x; c.StandUp = () => CrawlAnim.Reground(xx);
+                Carry.Instance.SwitchToIdle(x);
+                CrawlAnim.Limbs(x, true);
+                c.Begin();
+                others[x] = c;
+                Plugin.Log.LogInfo($"weak: {x.name} sits too, too tired to walk");
+            }
+        }
+
         private void Update()
         {
+            Others();
             if (InLap) { if (Time.time > next) { next = Time.time + 0.3f; var gl = GiantessManager.Instance != null ? GiantessManager.GetFirstGiantess : null; if (gl != null) Reground(gl); } LapUpdate(); return; }
             var g0 = GiantessManager.Instance != null ? GiantessManager.GetFirstGiantess : null;
             if (g0 != null && !Plugin.InLobby) { GrowSitting(g0); Mood(g0); }   // every frame: smooth growth; also finishes one past WeakBelow
@@ -160,7 +240,8 @@ namespace Manabound
                 if (ours) { CrawlTest.Instance?.Stop(); ours = false; Plugin.Log.LogInfo($"weak: {g.scale * 30f:0.0} m, strong enough: she gets up"); }
                 return;
             }
-            if (wakeScene.Value && ((!sceneDone && !Giantess.isRespawning) || WakePending)) { sceneDone = true; WakePending = false; WakeScene(g); return; }
+            if (!GateWalk.Akipo(g) && (!sceneDone || WakePending)) { sceneDone = true; WakePending = false; }   // the wake-up (lap) scene is Akipo's only
+            if (wakeScene.Value && ((!sceneDone && !Giantess.isRespawning) || WakePending)) { sceneDone = true; WakePending = false; if (sceneOnce.Value && sceneSeen.Value) SkipScene(g); else { WakeScene(g); return; } }
             if (ours && CrawlTest.Active) Reground(g);
             if (ours || CrawlTest.Active || PlayerLift.Active || Carry.Active) return;
             if (g.aiLogic != null && g.aiLogic.currentBehaviour is GiantessBehaviourGrow) return;
@@ -186,22 +267,22 @@ namespace Manabound
             if (!On) { if (faceOn) { ex.eyeOverride.ClearEvent(); ex.mouthOverride.ClearEvent(); faceOn = false; } if (moodSet) { ex.eyeOverride.ClearBehaviour(); ex.mouthOverride.ClearBehaviour(); moodSet = false; } aloneSince = -1f; return; }
             var pl = PlayerDriver.LocalPlayer;
             if (pl == null) return;
-            if (PlayerLift.Active && !wasLifted && !liftedOnce) { liftedOnce = true; blushUntil = Time.time + 2.5f; }
-            wasLifted = PlayerLift.Active;
+            if (PlayerLift.Holds(g) && !wasLifted && !liftedOnce) { liftedOnce = true; blushUntil = Time.time + 2.5f; }
+            wasLifted = PlayerLift.Holds(g);
             var held = pl.inventoryDriver != null ? pl.inventoryDriver.heldItem : null;
             bool food = held != null && held.properties != null && held.properties.isFoodItem;
             float dist = Vector3.Distance(PlayerDriver.GetPlayerPosition(), g.GetPosition());
             // alone: you went away while she sat here
-            if (!PlayerLift.Active && dist > aloneDist.Value) { if (aloneSince < 0f) aloneSince = Time.time; }
+            if (!PlayerLift.Holds(g) && dist > aloneDist.Value) { if (aloneSince < 0f) aloneSince = Time.time; }
             else if (aloneSince >= 0f)
             {
-                if (dist < 4f || PlayerLift.Active)
+                if (dist < 4f || PlayerLift.Holds(g))
                 {
                     if (Time.time - aloneSince > aloneSec.Value) { Talk.Line(g, sayAlone.Value, DialogueExpression.Cry); Plugin.Log.LogInfo($"weak: alone {Time.time - aloneSince:0} s, she cries"); }
                     aloneSince = -1f;
                 }
             }
-            if (PlayerLift.Active)
+            if (PlayerLift.Holds(g))
             {
                 // in your arms: happy for a moment (a blush the first time), then calm with a passing face now and then;
                 // the jump grin of the lift works in between (it needs the face free)
@@ -233,6 +314,7 @@ namespace Manabound
         /// up to the next size step, still sitting.</summary>
         private static void GrowSitting(Giantess g)
         {
+            if (ShrinkAlong.Tiny(g)) return;   // small with you in a shrink house: she grows when you are out again
             var gr = g.growth;
             if (growTo > 0f)
             {
@@ -264,7 +346,7 @@ namespace Manabound
             foreach (var (sr, sf) in new[] { (r, f), (-r, f), (r, -f), (-r, -f), (r * 2f, f * 2f), (-r * 2f, f * 2f) })
             {
                 Vector3 c = AttachToGroundBase.GetGroundOrMapPosition(me + right * sr + fwd * sf);
-                if (Roomy(c)) { pos = c; break; }
+                if (Roomy(c) && !GiantessManager.Instance.giantesses.Any(x => x != null && x != g && (x.transform.position - c).sqrMagnitude < 1f)) { pos = c; break; }   // two placed at once: not into each other
             }
             Vector3 look = me - pos; look.y = 0f;
             g.SetPosition(pos);
@@ -361,6 +443,33 @@ namespace Manabound
 
         internal static float WeakBelow => below.Value;
 
+        // several of them (the twins): feeding goes in turns; the one whose turn it is wants food and leaks magic
+        private static int turn;
+        internal static void ResetTurn() { turn = 0; growTo = 0f; otherGrowTo.Clear(); }   // also: no growth step left over from before the revive
+        internal static Giantess Turn
+        {
+            get
+            {
+                var gm = GiantessManager.Instance;
+                if (gm == null || gm.giantesses.Count == 0) return null;
+                int n = gm.giantesses.Count;
+                if (turn >= n || turn < 0) turn = 0;
+                // a big one (90 m on) is not fed: the turn goes to the next one who still needs it
+                for (int i = 0; i < n; i++) { int k = (turn + i) % n; if (Feeding.Allowed(gm.giantesses[k])) { turn = k; break; } }
+                return gm.giantesses[turn];
+            }
+        }
+        internal static void NextTurn()
+        {
+            var gm = GiantessManager.Instance;
+            if (gm == null || gm.giantesses.Count < 2) return;
+            turn = (turn + 1) % gm.giantesses.Count;
+            Plugin.Log.LogInfo($"feeding: now {Turn?.name}'s turn");
+        }
+        private static ConfigEntry<bool> twins;
+        /// <summary>The small-size story is Akipo's; the twins only when turned on (experimental: only one of them shrinks).</summary>
+        internal static bool StoryFor(Giantess g) => g != null && (GateWalk.Akipo(g) || twins.Value);
+
         internal static void Reground(Giantess g)
         {
             Vector3 p = g.transform.position;
@@ -371,7 +480,19 @@ namespace Manabound
                 if (hit.collider.GetComponentInParent<Giantess>() != null || hit.collider.GetComponentInParent<PlayerDriver>() != null || hit.normal.y < 0.5f) continue;
                 if (hit.point.y > best) best = hit.point.y;
             }
+            if (best > float.MinValue) best -= IndoorFloor.YOff(g);   // the game rests her root there; higher would be pulled down again (a hop every 0.3 s)
             if (best > p.y + 0.05f) { g.transform.position = new Vector3(p.x, best, p.z); Plugin.Log.LogInfo($"weak: sunk {best - p.y:0.00} m, back on the ground"); }
+        }
+
+        /// <summary>You know the scene already: she sits next to you right away, everything it unlocks is open.</summary>
+        private static void SkipScene(Giantess g)
+        {
+            if (Vector3.Distance(PlayerDriver.GetPlayerPosition(), g.GetPosition()) > 4f) PlaceNextToPlayer(g);   // after a revive she is already here
+            CrawlAnim.Reground(g);   // her feet were planted where she spawned
+            GroundAlign.ResetHips(g);
+            pose = "Sit";
+            StoryRun = true;
+            Plugin.Log.LogInfo("weak: wake-up scene seen before, skipped");
         }
 
         private static void WakeScene(Giantess g)
@@ -430,7 +551,7 @@ namespace Manabound
             Transform lu = a.GetBoneTransform(HumanBodyBones.LeftUpperLeg), ll = a.GetBoneTransform(HumanBodyBones.LeftLowerLeg),
                       ru = a.GetBoneTransform(HumanBodyBones.RightUpperLeg), rl = a.GetBoneTransform(HumanBodyBones.RightLowerLeg), head = a.GetBoneTransform(HumanBodyBones.Head);
             if (lu == null || ll == null || ru == null || rl == null || head == null) return;
-            float k = g.scale / Plugin.StartScale.Value;   // offsets are for the start size
+            float k = g.scale / TrueSize.StartFor(g);   // offsets are for the start size
             Vector3 off = Vector3.zero;
             var o = lapCam.Value.Split(',');
             if (o.Length == 3) { var c = System.Globalization.CultureInfo.InvariantCulture; var n = System.Globalization.NumberStyles.Float; float.TryParse(o[0], n, c, out off.x); float.TryParse(o[1], n, c, out off.y); float.TryParse(o[2], n, c, out off.z); }
@@ -597,43 +718,115 @@ namespace Manabound
             if (pl.cameraTransform != null) pl.cameraTransform.rotation = riseLevel;
             Plugin.Log.LogInfo($"weak: camera given back (render camera {(camT == pl.cameraTransform ? "is" : "is not")} the player camera, local {camLocalPos})");
             if (pl.armsRenderer != null) pl.armsRenderer.enabled = armsWere;
+            sceneSeen.Value = true;   // saved: next time without the scene
             Plugin.Log.LogInfo("weak: you get up, she stays down (too tired)");
         }
     }
 
     /// <summary>Death can take her below the mission minimum (our small sizes), down to StartScale.</summary>
-    [HarmonyPatch(typeof(SetupManager), nameof(SetupManager.RestartAndShrinkGiantess))]
+    [HarmonyPatch]
     internal static class WeakShrink
     {
         private static float min;
-        [HarmonyPrefix]
+        // the duo: only one of them shrinks per accident, in turn; the others keep their size and growth bar
+        private static readonly Dictionary<CharacterType, (float scale, float charge)> kept = new Dictionary<CharacterType, (float, float)>();
+        private static int accidents;
+        internal static void ResetTurns() => accidents = 0;
+        private static CharacterType? victim;
+
+        private static bool shrinking;
+        /// <summary>The one who keeps her size: undo the game's size loss before it is stored, so she respawns at her full size at once.</summary>
+        [HarmonyPatch(typeof(GiantessManager), nameof(GiantessManager.UpdateGrowthCache)), HarmonyPrefix]
+        private static void Keep(Giantess giantess)
+        {
+            if (!shrinking || giantess == null || giantess.dialogue == null || !kept.TryGetValue(giantess.dialogue.character, out var k)) return;
+            giantess.scale = k.scale;
+            if (giantess.growth != null) giantess.growth.growthCharge = k.charge;
+        }
+
+        [HarmonyPatch(typeof(SetupManager), nameof(SetupManager.RestartAndShrinkGiantess)), HarmonyFinalizer]
+        private static void Done() => shrinking = false;
+
+        [HarmonyPatch(typeof(SetupManager), nameof(SetupManager.RestartAndShrinkGiantess)), HarmonyPrefix]
         private static void Pre(SetupManager __instance)
         {
+            ShrinkAlong.RestoreNow();
+            shrinking = true;
+            kept.Clear(); victim = null;
+            var gm0 = GiantessManager.Instance;
+            var duo = gm0 != null ? gm0.giantesses.Where(x => x != null && x.dialogue != null && Weak.StoryFor(x)).OrderBy(x => x.dialogue.character.ToString()).ToList() : new List<Giantess>();
+            if (duo.Count > 1)
+            {
+                // the one who killed you shrinks; no giantess to blame (a trap...): they take turns
+                if (Killer.Last.HasValue && duo.Any(x => x.dialogue.character == Killer.Last.Value)) victim = Killer.Last.Value;
+                else victim = duo[accidents++ % duo.Count].dialogue.character;
+                foreach (var x in duo) if (x.dialogue.character != victim) kept[x.dialogue.character] = (x.scale, x.growth != null ? x.growth.growthCharge : 0f);
+                Plugin.Log.LogInfo($"revive: this time only {victim} shrinks");
+                Killer.Last = null;
+            }
             min = __instance.gts_MinScale;
-            if (Plugin.SmallStart.Value) __instance.gts_MinScale = Mathf.Min(min, Plugin.StartScale.Value);
+            if (Plugin.SmallStart.Value && GiantessManager.Instance != null && GiantessManager.Instance.giantesses.Any(Weak.StoryFor)) __instance.gts_MinScale = Mathf.Min(min, GiantessManager.Instance.giantesses.Where(Weak.StoryFor).Min(TrueSize.StartFor));   // Akipo only: the twins keep the game's minimum
         }
-        [HarmonyPostfix]
+        [HarmonyPatch(typeof(SetupManager), nameof(SetupManager.RestartAndShrinkGiantess)), HarmonyPostfix]
         private static void Post(SetupManager __instance)
         {
+            shrinking = false;
             __instance.gts_MinScale = min;
-            var g = GiantessManager.GetFirstGiantess;
-            if (g != null) Plugin.Log.LogInfo($"revive: she is {g.scale * 30f:0.0} m now");
-            // below 90 m (the game's mission minimum) after the size loss: always our small start size and the wake-up scene
-            if (g != null && Plugin.SmallStart.Value && g.scale < 3f - 0.001f)
+            var all = GiantessManager.Instance != null ? GiantessManager.Instance.giantesses.Where(x => x != null).ToList() : new List<Giantess>();
+            var g = all.Count > 0 ? all[0] : null;
+            Weak.ResetTurn(); Indoors.Revived();
+            foreach (var x in all) Plugin.Log.LogInfo($"revive: {x.name} is {x.scale * 30f:0.0} m now");
+            // one of them below 90 m (the game's mission minimum) after the size loss: all of them (the duo too) to our small start size
+            var story = all.Where(Weak.StoryFor).ToList();
+            // the duo: the ones not shrinking this time get their size and growth bar back as they were
+            foreach (var x in story)
             {
-                g.scale = Plugin.StartScale.Value;
-                if (g.growth != null) g.growth.reachedScaleCap = false;
-                g.UpdateScale();
-                g.ImmeidateUpdateYPosition();
-                GiantessManager.Instance.UpdateGrowthCache(g);
-                Plugin.Log.LogInfo($"revive: below 90 m, she is back to {g.scale * 30f:0.0} m: wake-up scene");
+                if (x.dialogue == null || !kept.TryGetValue(x.dialogue.character, out var k)) continue;
+                x.scale = k.scale;
+                if (x.growth != null) { x.growth.growthCharge = k.charge; x.growth.reachedScaleCap = false; }
+                x.UpdateScale();
+                x.ImmeidateUpdateYPosition();
+                GiantessManager.Instance.UpdateGrowthCache(x);
+                Plugin.Log.LogInfo($"revive: {x.name} keeps her size, {x.scale * 30f:0.0} m");
             }
-            if (g != null && Weak.On)
+            var shrunk = story.Where(x => x.dialogue == null || !kept.ContainsKey(x.dialogue.character)).ToList();
+            if (Plugin.SmallStart.Value && shrunk.Any(x => x.scale < 3f - 0.001f))
+                foreach (var x in shrunk)
+                {
+                    x.scale = TrueSize.StartFor(x);
+                    if (x.growth != null) x.growth.reachedScaleCap = false;
+                    x.UpdateScale();
+                    x.ImmeidateUpdateYPosition();
+                    Barefoot.Check(x);
+                    GiantessManager.Instance.UpdateGrowthCache(x);
+                    Plugin.Log.LogInfo($"revive: below 90 m, {x.name} is back to {x.scale * 30f:0.0} m");
+                }
+            g = all.FirstOrDefault(Weak.IsWeak) ?? g;   // the small one may not be the first in the list
+            if (Weak.IsWeak(g))
             {
                 // wake up at the mission's start point: always open ground (not in the print, not in a house wall)
                 var spawn = NodeTags.GetFirstTransform("PlayerSpawn");
                 if (spawn != null && PlayerDriver.LocalPlayer != null) { PlayerDriver.LocalPlayer.Warp(Weak.Clearing(spawn.position)); Plugin.Log.LogInfo("weak: you wake up at the start point"); }
-                Weak.PlaceNextToPlayer(g); Weak.WakePending = true;
+                if (all.Count(Weak.StoryFor) <= 1) Weak.PlaceNextToPlayer(g);
+                Weak.WakePending = true;
+            }
+            // the duo (after you were moved to the start point): in front of you, side by side, on the ground (no wake-up scene for them)
+            var small = story.Where(x => x.scale * 30f < Plugin.NoDestroyBelow.Value).ToList();   // a bigger one (kept her size, 12 m and up) stays at the game's spawn
+            if (g != null && story.Count > 1 && small.Count > 0)
+            {
+                story = small;
+                Vector3 me = PlayerDriver.GetPlayerPosition();
+                Vector3 fwd = Camera.main != null ? Vector3.ProjectOnPlane(Camera.main.transform.forward, Vector3.up).normalized : Vector3.forward;
+                Vector3 right = Vector3.Cross(Vector3.up, fwd.sqrMagnitude > 0.01f ? fwd : Vector3.forward);
+                for (int i = 0; i < story.Count; i++)
+                {
+                    var pos = AttachToGroundBase.GetGroundOrMapPosition(me + fwd * 1.5f + right * ((i - (story.Count - 1) * 0.5f) * 1.4f));
+                    story[i].transform.position = pos;
+                    story[i].ImmeidateUpdateYPosition();
+                    CrawlAnim.Reground(story[i]);   // her feet were planted where she spawned: plant them here, or the game pulls her hips down to the old spot
+                    GroundAlign.ResetHips(story[i]);
+                    Weak.Reground(story[i]);
+                }
             }
         }
     }

@@ -29,14 +29,22 @@ namespace Manabound
             Plugin.Log.LogInfo($"carry filter on {n} behaviours");
         }
 
-        private static void Postfix(GiantessBehaviour __instance, ref bool __result)
+        private static void Postfix(GiantessBehaviour __instance, GiantessAI __0, ref bool __result)
         {
-            if (Plugin.InLobby) return;   // the mod stays out of the lobby
-            if (__result && GateWalk.CrawlMode && !(__instance is GiantessBehaviourCasualWalking || __instance is GiantessBehaviourStandIdle || __instance is GiantessBehaviourLargeModeStandIdle))
+            if (Plugin.InLobby || !__result) return;   // the mod stays out of the lobby
+            var g = __0 != null ? __0.giantess : null;
+            // someone small was just revived with you: a big one starts with an idle / her revive talk, she does not take you into her hand
+            if (g != null && __0.currentBehaviour == null && Giantess.isRespawning && Weak.AnyWeak && !(__instance is GiantessBehaviourStandIdle || __instance is GiantessBehaviourLargeModeStandIdle || __instance is GiantessBehaviourRespawnTease))
             { __result = false; return; }
-            // too weak to walk (small, after the start or a revive): idle, grow, or the revive talk only
-            if (__result && Weak.On && !(__instance is GiantessBehaviourStandIdle || __instance is GiantessBehaviourLargeModeStandIdle || __instance is GiantessBehaviourGrow || __instance is GiantessBehaviourRespawnTease))
+            if (__result && GateWalk.CrawlMode && g == GiantessManager.GetFirstGiantess && !(__instance is GiantessBehaviourCasualWalking || __instance is GiantessBehaviourStandIdle || __instance is GiantessBehaviourLargeModeStandIdle))
             { __result = false; return; }
+            if (__instance is GiantessBehaviourGrow && ShrinkAlong.Tiny(g)) { __result = false; return; }   // shrunk with you for a while: she grows after it
+            // too weak to walk (only this one; a big twin goes on as usual) (small, after the start or a revive): idle, grow, or the revive talk only
+            if (__result && Weak.IsWeak(g) && !(__instance is GiantessBehaviourStandIdle || __instance is GiantessBehaviourLargeModeStandIdle || __instance is GiantessBehaviourGrow || __instance is GiantessBehaviourRespawnTease))
+            { __result = false; return; }
+            if (__result && Indoors.OtherWaits(g) && !(__instance is GiantessBehaviourStandIdle || __instance is GiantessBehaviourLargeModeStandIdle || __instance is GiantessBehaviourGrow))
+            { __result = false; return; }
+            if (g != null && g != GiantessManager.GetFirstGiantess) return;   // the rest is about the one you ride / call / put down indoors
             // at a waypoint: a short idle first
             if (__result && Waypoint.Idling && !(__instance is GiantessBehaviourStandIdle || __instance is GiantessBehaviourLargeModeStandIdle))
             { __result = false; return; }

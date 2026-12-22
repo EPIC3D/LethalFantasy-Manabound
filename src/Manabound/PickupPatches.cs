@@ -8,7 +8,10 @@ namespace Manabound
     [HarmonyPatch]
     internal static class PickupPatches
     {
-        private static bool Mine(GiantessAI ai) => ai != null && (CrawlTest.Active || PlayerLift.Active || Feeding.Standing || !Plugin.InLobby && (false || (Carry.Takeover && ai.giantess == GiantessManager.GetFirstGiantess)));
+        private static bool Mine(GiantessAI ai) => ai != null && (Posed(ai.giantess) || (Feeding.Standing && ai.giantess == Weak.Turn) || !Plugin.InLobby && (false || (Carry.Takeover && ai.giantess == GiantessManager.GetFirstGiantess)));
+
+        /// <summary>This one is in one of our poses or in your arms (with several of them only that one, the others go on).</summary>
+        internal static bool Posed(Giantess g) => Weak.OtherSits(g) || (CrawlTest.Active && CrawlTest.Instance != null && CrawlTest.Instance.Target == g) || PlayerLift.Holds(g);
 
         [HarmonyPatch(typeof(GiantessAI), nameof(GiantessAI.TransitionUpdate)), HarmonyPrefix]
         private static bool Transition(GiantessAI __instance) => !Mine(__instance);
@@ -20,7 +23,7 @@ namespace Manabound
         [HarmonyPatch(typeof(GiantessAI), nameof(GiantessAI.OnCustomAnimatorIK)), HarmonyPrefix]
         private static bool Ik(GiantessAI __instance)
         {
-            if (!CrawlTest.Active && !PlayerLift.Active && (Plugin.InLobby || !GateWalk.IsCrawling(__instance.giantess))) return true;
+            if (!Posed(__instance.giantess) && (Plugin.InLobby || !GateWalk.IsCrawling(__instance.giantess))) return true;
             // clear the Unity IK goals, or the last standing goals keep pulling her feet/hands (tangled legs)
             var a = __instance.animator;
             if (a != null)

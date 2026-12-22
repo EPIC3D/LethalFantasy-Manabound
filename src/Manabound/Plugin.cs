@@ -13,7 +13,7 @@ namespace Manabound
     {
         public const string Guid = "com.epicopy.manabound";
         public const string Name = "LethalFantasy Manabound";
-        public const string Version = "0.1.3";
+        public const string Version = "0.2.0";
 
         internal static ManualLogSource Log;
         /// <summary>The mod stays out of the lobby for now (it was buggy there); missions only.</summary>
@@ -40,13 +40,14 @@ namespace Manabound
             SmallStart = Config.Bind("Size", "StartAtLobbySize", true, "The small-size story: when a revive would take her below 90 m she becomes small and weak (wake-up scene, carrying, growing back).");
             MissionStartSmall = Config.Bind("Size", "MissionStartSmall", false, "Test only: missions already start small (with the wake-up scene).");
             StartScale = Config.Bind("Size", "StartScale", 0.067f, new ConfigDescription("Her size at the start of a mission (game scale; 1 = 30 m (as the game shows), lobby = 0.8, normal mission start = 3).", new AcceptableValueRange<float>(0.03f, 3f)));
+            TrueSize.Bind(Config);
             ProbeKey = Config.Bind("Debug", "ProbeKey", KeyCode.ScrollLock, "Writes a level report (her path network, walls, gates) to the BepInEx log.");
-            Mounts.Bind(Config); Talk.Bind(Config); TestAids.Bind(Config); BreastTest.Bind(Config); PlayerLift.Bind(Config); CarryCloth.Bind(Config); Indoors.Bind(Config); FoodWish.Bind(Config); SoftSteps.Bind(Config); Weak.Bind(Config); MagicLeak.Bind(Config);
+            Mounts.Bind(Config); Talk.Bind(Config); TestAids.Bind(Config); BreastTest.Bind(Config); PlayerLift.Bind(Config); ShrinkAlong.Bind(Config); HouseLetsGo.Bind(Config); CarryCloth.Bind(Config); Indoors.Bind(Config); FoodWish.Bind(Config); Potions.Bind(Config); SoftSteps.Bind(Config); Weak.Bind(Config); MagicLeak.Bind(Config);
             SmallSpeedPower = Config.Bind("Size", "SmallSpeedPower2", 0.75f, "Below 90 m her walking speed shrinks with her size to this power: 1 = in proportion (very slow when tiny), 0.5 = much faster, 0 = 90 m speed.");
             SmallAnimFactor = Config.Bind("Size", "SmallAnimFactor2", 0.6f, "Her animations play faster while small, to match her faster walk (SmallSpeedPower): 1 = matched (no foot sliding), less = slower, longer steps.");
             Waypoint.Key = Config.Bind("Carry", "WaypointKey", KeyCode.Mouse2, "Riding her chest or head: marks the ground where you look; she walks there.");
             WaypointIdle = Config.Bind("Carry", "WaypointIdle", 6f, "Seconds she stands idle at a waypoint (thrown warp item while riding chest/head) before wandering again.");
-            NoDestroyBelow = Config.Bind("Size", "NoDestroyBelow", 11f, "Below this height (m) she breaks nothing she moves through, so she fits indoors."); Feeding.Bind(Config); Climb.Bind(Config); BodyGrab.Bind(Config);
+            NoDestroyBelow = Config.Bind("Size", "NoDestroyBelow", 11f, "Below this height (m) she breaks nothing she moves through, so she fits indoors."); Barefoot.Bind(Config); Feeding.Bind(Config); Climb.Bind(Config); BodyGrab.Bind(Config);
             CrawlTestKey = Config.Bind("Poses", "CrawlTestKey", KeyCode.F5, "Akipo goes down on all fours (press again: up).");
             CrouchKey = Config.Bind("Poses", "CrouchKey", KeyCode.F9, "Akipo crouches (press again: up).");
             KneelKey = Config.Bind("Poses", "KneelKey", KeyCode.F10, "Akipo kneels (lap pose; press again: up).");
@@ -88,13 +89,14 @@ namespace Manabound
             go.AddComponent<FoodWish>();
             go.AddComponent<Waypoint>();
             go.AddComponent<Weak>();
+            go.AddComponent<Barefoot>();
             go.AddComponent<MagicLeak>();
             go.AddComponent<Feeding>();
             go.AddComponent<Climb>();
             // every scene change (mission <-> lobby) starts clean: nothing of the mod may carry over
             UnityEngine.SceneManagement.SceneManager.sceneLoaded += (_, __) =>
             {
-                Carry.Instance?.ResetState(); CrawlTest.ResetState(); PlayerLift.ResetState(); Feeding.Standing = false; GateWalk.ResetState(); GroundAlign.Clear(); Indoors.Breaking = Indoors.Waiting = Indoors.Outgrown = false; Indoors.ResetWalk(); FoodWish.ResetState(); Waypoint.Reset(); Weak.ResetState();
+                Carry.Instance?.ResetState(); CrawlTest.ResetState(); PlayerLift.ResetState(); Feeding.Standing = false; GateWalk.ResetState(); GroundAlign.Clear(); IndoorFloor.ResetState(); Indoors.Breaking = Indoors.Waiting = Indoors.Outgrown = false; Indoors.ResetWalk(); FoodWish.ResetState(); Potions.ResetState(); Waypoint.Reset(); Weak.ResetState(); Barefoot.ResetState();
                 Log.LogInfo("scene loaded: mod state reset");
             };
             Log.LogInfo($"{Name} {Version} loaded.");

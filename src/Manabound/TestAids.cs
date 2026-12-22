@@ -22,8 +22,10 @@ namespace Manabound
 
         private readonly List<Renderer> hidden = new List<Renderer>();
         private Giantess skirtOf;
-        private readonly Dictionary<HumanBodyBones, CapsuleCollider> hands = new Dictionary<HumanBodyBones, CapsuleCollider>();
-        private Giantess handsOf;
+        internal static readonly HashSet<Collider> Capsules = new HashSet<Collider>();
+        // every giantess has her own set (only the first one had: her twin could be walked through while sitting or on all fours)
+        private readonly Dictionary<Giantess, Dictionary<HumanBodyBones, CapsuleCollider>> bodies = new Dictionary<Giantess, Dictionary<HumanBodyBones, CapsuleCollider>>();
+        private Dictionary<HumanBodyBones, CapsuleCollider> hands;   // the set being placed
 
         internal static void Bind(ConfigFile cfg)
         {
@@ -120,9 +122,21 @@ namespace Manabound
 
         private void LateUpdate()
         {
-            var g = GiantessManager.GetFirstGiantess;
-            if (g != handsOf) { foreach (var c in hands.Values) if (c != null) Destroy(c.gameObject); hands.Clear(); handsOf = g; }
-            if (g == null || g.animator == null) return;
+            var gm = GiantessManager.Instance;
+            bool none = Plugin.InLobby || gm == null;   // missions only: no capsules and no per-frame bone work in the lobby
+            if (bodies.Count > 0)
+            {
+                List<Giantess> gone = null;
+                foreach (var k in bodies.Keys) if (none || k == null || !gm.giantesses.Contains(k)) (gone ?? (gone = new List<Giantess>())).Add(k);
+                if (gone != null) foreach (var k in gone) { foreach (var c in bodies[k].Values) if (c != null) Destroy(c.gameObject); bodies.Remove(k); }
+            }
+            if (none) return;
+            foreach (var g in gm.giantesses) if (g != null && g.animator != null) Solid(g);
+        }
+
+        private void Solid(Giantess g)
+        {
+            if (!bodies.TryGetValue(g, out hands)) bodies[g] = hands = new Dictionary<HumanBodyBones, CapsuleCollider>();
             bool on = !Plugin.InLobby && HandColliders.Value && !Carry.Active && !PlayerLift.Active && !collidersOff;
             var head = g.animator.GetBoneTransform(HumanBodyBones.Head);
             var hips = g.animator.GetBoneTransform(HumanBodyBones.Hips);
@@ -130,12 +144,13 @@ namespace Manabound
             float u = Vector3.Distance(head.position, hips.position);
             Place(g, HumanBodyBones.LeftHand, HumanBodyBones.LeftMiddleDistal, u, on);
             Place(g, HumanBodyBones.RightHand, HumanBodyBones.RightMiddleDistal, u, on);
-            bool body = !Plugin.InLobby && BodyColliders.Value && !Carry.Active && !PlayerLift.Active && !collidersOff && (CrawlTest.Active || Climb.NearHer(g));
+            bool body = !Plugin.InLobby && BodyColliders.Value && !Carry.Active && !PlayerLift.Active && !collidersOff && ((CrawlTest.Active && CrawlTest.Instance != null && CrawlTest.Instance.Target == g) || Weak.OtherSits(g) || Climb.NearHer(g));
             foreach (var (from, to, r) in Body) Place(g, from, to, u, body, r);
             // seat and waist reach backwards from the spine line: capsules shifted behind her
             var lu = g.animator.GetBoneTransform(HumanBodyBones.LeftUpperArm); var ru = g.animator.GetBoneTransform(HumanBodyBones.RightUpperArm);
             var sideways = lu != null && ru != null ? (ru.position - lu.position).normalized : g.transform.right;
-            var spineUp = (g.animator.GetBoneTransform(HumanBodyBones.Neck).position - hips.position).normalized;
+            var neck = g.animator.GetBoneTransform(HumanBodyBones.Neck);
+            var spineUp = ((neck != null ? neck : head).position - hips.position).normalized;
             var back = -Vector3.Cross(sideways, spineUp).normalized;
             Place(g, HumanBodyBones.LeftUpperLeg, HumanBodyBones.RightUpperLeg, u, body, 0.15f, back * 0.07f * u);   // buttocks
             Place(g, HumanBodyBones.Spine, HumanBodyBones.Chest, u, body, 0.15f, back * 0.03f * u);                  // waist
@@ -164,6 +179,7 @@ namespace Manabound
                 col = go.AddComponent<CapsuleCollider>();
                 col.direction = 2;
                 hands[key] = col;
+                Capsules.RemoveWhere(x => x == null); Capsules.Add(col);
             }
             var h = g.animator.GetBoneTransform(hand);
             var t = g.animator.GetBoneTransform(tip) ?? h;

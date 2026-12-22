@@ -55,7 +55,7 @@ namespace Manabound
             }
         }
 
-        private static bool OnAllFours(Giantess g) => g != null && (GateWalk.IsCrawling(g) || (CrawlTest.Active && g == GiantessManager.GetFirstGiantess));
+        private static bool OnAllFours(Giantess g) => g != null && (GateWalk.IsCrawling(g) || (CrawlTest.Active && CrawlTest.Instance != null && CrawlTest.Instance.Target == g));
 
         /// <summary>The extra weight another mod asks for (0 = none).</summary>
         private static float WeightOf(Giantess g)

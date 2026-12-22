@@ -85,14 +85,14 @@ namespace Manabound
 
         /// <summary>Plant both feet where they are now, as her last and next step.</summary>
         /// <summary>Her root and both feet as they stood (to restore the stance after she was turned or held).</summary>
-        internal struct Stance { public Vector3 root; public Quaternion rot; public Vector3 lp, rp; public Quaternion lr, rr; public bool ok; }
+        internal struct Stance { public Vector3 root; public Quaternion rot; public Vector3 lp, rp; public Quaternion lr, rr; public bool ok; public float scale; }
 
         internal static Stance Snapshot(Giantess g)
         {
             var ik = g.giantessIK;
             if (ik == null) return default;
             Transform l = ik.leftFootIK.armatureTransform, r = ik.rightFootIK.armatureTransform;
-            return new Stance { root = g.transform.position, rot = g.transform.rotation, lp = l.position, rp = r.position, lr = l.rotation, rr = r.rotation, ok = true };
+            return new Stance { root = g.transform.position, rot = g.transform.rotation, lp = l.position, rp = r.position, lr = l.rotation, rr = r.rotation, ok = true, scale = g.scale };
         }
 
         /// <summary>Plant both feet where they stood in the snapshot, moved and turned with her root since then.</summary>
@@ -102,11 +102,12 @@ namespace Manabound
             var ik = g.giantessIK;
             Quaternion d = g.transform.rotation * Quaternion.Inverse(s.rot);
             d = Quaternion.Euler(0f, d.eulerAngles.y, 0f);   // only her turn
+            float size = s.scale > 0f ? g.scale / s.scale : 1f;   // shrunk or grown since then: her stance with her
             foreach (var (f, p, q) in new[] { (ik.leftFootIK, s.lp, s.lr), (ik.rightFootIK, s.rp, s.rr) })
             {
                 var t = f.armatureTransform;
-                Vector3 pos = g.transform.position + d * (p - s.root);
-                var res = f.armature.GetFloorResults(t, pos + Vector3.up * Vector3.Distance(p, s.root) * 0.5f, d * q, ik.floorLayerMask);
+                Vector3 pos = g.transform.position + d * (p - s.root) * size;
+                var res = f.armature.GetFloorResults(t, pos + Vector3.up * Vector3.Distance(p, s.root) * 0.5f * size, d * q, ik.floorLayerMask);
                 f.Ground(res.Item1, res.Item2);
                 f.nextGroundedPosition = res.Item1; f.nextGroundedRotation = res.Item2;
                 f.SaveLastGroundedToAnimation();
@@ -215,8 +216,23 @@ namespace Manabound
         private Giantess g;
         private CrawlAnim c;
 
-        private static AnimationClip Clip(Animator a, string name) =>
-            a.runtimeAnimatorController?.animationClips.FirstOrDefault(x => x != null && (x.name == "root|" + name || x.name == name));
+        internal static AnimationClip Clip(Animator a, string name)
+        {
+            var own = a.runtimeAnimatorController?.animationClips.FirstOrDefault(x => x != null && (x.name == "root|" + name || x.name == name));
+            if (own != null || string.IsNullOrEmpty(name)) return own;
+            // not hers (the twins have no sit / crouch / lap): a loaded humanoid clip of that name (Akipo's), retargeted by Unity
+            // not found: look again now and then (it may be loaded later), not on every call
+            if (!borrowed.TryGetValue(name, out var c) || (c == null && Time.unscaledTime >= retryAt[name]))
+            {
+                c = Resources.FindObjectsOfTypeAll<AnimationClip>().FirstOrDefault(x => x != null && x.humanMotion && (x.name == "root|" + name || x.name == name));
+                borrowed[name] = c; retryAt[name] = Time.unscaledTime + 10f;
+                Plugin.Log.LogInfo($"pose: {a.name} has no '{name}' clip, " + (c != null ? "borrowing a loaded one" : "none loaded either"));
+            }
+            return c;
+        }
+        private static readonly System.Collections.Generic.Dictionary<string, AnimationClip> borrowed = new System.Collections.Generic.Dictionary<string, AnimationClip>();
+
+        private static readonly System.Collections.Generic.Dictionary<string, float> retryAt = new System.Collections.Generic.Dictionary<string, float>();
 
         // ---- revive hand hold: her own animator states, held until the key is pressed again ----
         private bool stateMode, leaving;
@@ -250,15 +266,24 @@ namespace Manabound
         internal static CrawlTest Instance;
         private void Awake() => Instance = this;
         internal string Pose;
+        internal Giantess Target => Active ? g : null;   // who is in the pose (the duo: only one at a time)
 
-        internal void Kill() { if (!Active || c == null) return; c.End(); CrawlAnim.Limbs(g, false); Carry.Instance.SwitchToIdle(g); Active = false; Plugin.Log.LogInfo("pose: ended at once"); }
+        /// <summary>She is gone (a revive replaces every giantess): end the clip and forget the pose, there is nobody to stand up.</summary>
+        private void Abandon()
+        {
+            c?.End(); c = null; g = null;
+            Active = stateMode = leaving = false;
+            Plugin.Log.LogInfo("pose: she is gone, ended");
+        }
 
-        internal void Stop() { if (Active && c != null) { c.WantStop = true; Plugin.Log.LogInfo("pose: getting up"); } }
+        internal void Kill() { if (Active && g == null) { Abandon(); return; } if (!Active || c == null) return; c.End(); CrawlAnim.Limbs(g, false); Carry.Instance.SwitchToIdle(g); Active = false; Plugin.Log.LogInfo("pose: ended at once"); }
+
+        internal void Stop() { if (Active && g == null) { Abandon(); return; } if (Active && c != null) { c.WantStop = true; Plugin.Log.LogInfo("pose: getting up"); } }
 
         /// <summary>Starts a pose (Crawl, Crouch, Lap, LapCaress, Sit) on the first giantess; false if not possible.</summary>
-        internal bool StartPose(string pose)
+        internal bool StartPose(string pose, Giantess who = null)
         {
-            if (Active || stateMode || GiantessManager.Instance == null || (g = GiantessManager.GetFirstGiantess) == null || g.animator == null) return false;
+            if (Active || stateMode || GiantessManager.Instance == null || (g = who ?? GiantessManager.GetFirstGiantess) == null || g.animator == null) return false;
 
                     if (pose == "Crawl") c = new CrawlAnim(g.animator) { Hold = true };
                     else
@@ -281,6 +306,7 @@ namespace Manabound
 
         private void Update()
         {
+            if (Active && g == null) Abandon();
             if (Plugin.InLobby && !Active && !Plugin.PosesInLobby.Value) return;   // poses may be tested in the lobby
             // (GateWalk.ToggleCrawlMode - crawling while moving - is shelved: F5 is the pose only)
             if (stateMode) { StateUpdate(); return; }

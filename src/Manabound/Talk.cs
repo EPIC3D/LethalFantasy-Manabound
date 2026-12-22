@@ -8,7 +8,7 @@ namespace Manabound
     /// <summary>Plays the game's own dialogue groups (Akipo) for mod events.</summary>
     internal static class Talk
     {
-        internal static ConfigEntry<string> ComeLines, FollowLines, LiftLines, LiftText, LiftBigLines, LiftBigText, FeedReady, FeedEat, FeedNearlyFull, FeedFull;
+        internal static ConfigEntry<string> ComeLines, FollowLines, LiftLines, LiftRed, LiftBlue, LiftText, LiftBigLines, LiftBigText, FeedReady, FeedEat, FeedNearlyFull, FeedFull;
         internal static ConfigEntry<float> Cooldown;
         private static float last = -999f;
 
@@ -18,6 +18,8 @@ namespace Manabound
             FollowLines = c.Bind("Dialogue", "Follow", "CRUCIBLE_WALK", "Dialogue groups said when she starts following you to another zone");
             LiftLines = c.Bind("Dialogue", "Lift", "ENDGAME_CHASE_END_RESULT_11_1", "Said when you lift tiny Akipo into your arms (\"would you carry me home\").");
             LiftText = c.Bind("Dialogue", "LiftText2", "Think you can carry me home little one? Hehehe", "If this game version has no Lift line: she says this text instead.");
+            LiftRed = c.Bind("Dialogue", "LiftRed", "ENDGAME_CHASE_END_RESULT_2_1", "Red's own line when you lift her (\"You should carry me home\").");
+            LiftBlue = c.Bind("Dialogue", "LiftBlue", "GROW_END_5_2", "Blue's own line when you lift her (\"You are proof small things can still surprise you\").");
             LiftBigLines = c.Bind("Dialogue", "LiftBig", "MANABOUND_LIFT_BIG", "Said when you lift her while she is taller than you (a line id; unknown ids use LiftBigText).");
             LiftBigText = c.Bind("Dialogue", "LiftBigText", "Um... shouldn't I be the one carrying you? Hehe, don't drop me!", "What she says when lifted while taller than you.");
             FeedReady = c.Bind("Dialogue", "FeedReady", "CRUCIBLE_HUNGRY", "Said when she stops / takes a pose to be fed.");
@@ -25,6 +27,15 @@ namespace Manabound
             FeedNearlyFull = c.Bind("Dialogue", "FeedNearlyFull", "CRUCIBLE_NEARLYFULL", "Said when she eats and her food bar is over 80%.");
             FeedFull = c.Bind("Dialogue", "FeedFull", "CRUCIBLE_FULL", "Said when her food bar becomes full.");
             Cooldown = c.Bind("Dialogue", "Cooldown", 20f, "Minimum seconds between mod-triggered lines");
+        }
+
+        /// <summary>Lifted: each one says her own line (only Akipo has a text to fall back on).</summary>
+        internal static void Lifted(Giantess g)
+        {
+            var who = g != null && g.dialogue != null ? g.dialogue.character : CharacterType.None;
+            if (who == CharacterType.RedTwin) Say(g, LiftRed);
+            else if (who == CharacterType.BlueTwin) Say(g, LiftBlue);
+            else Say(g, LiftLines, LiftText.Value);
         }
 
         /// <summary>A single line id (e.g. AKIPO_DIALOGUE_ENDGAME_CHASE_END_RESULT_11_1): find the event holding it in any
@@ -79,14 +90,14 @@ namespace Manabound
             var dict = DialogueStorage.storageDictionary;
             if (isId)
             {
-                key = g.GetDialogueKey(item);
+                key = item.Contains("_DIALOGUE_") ? item : g.GetDialogueKey(item);   // may already name whose line it is
                 if (dict == null || !dict.ContainsKey(key)) key = SingleLine(g, key, null);
                 if (key == null) { Plugin.Log.LogWarning("no dialogue line " + item); return; }
             }
             else
             {
                 if (dict == null) return;
-                key = "MANABOUND_TEXT_" + face + "_" + item.GetHashCode().ToString("x");
+                key = "MANABOUND_TEXT_" + g.dialogue.character + "_" + face + "_" + item.GetHashCode().ToString("x");
                 if (!dict.ContainsKey(key))
                 {
                     var grp = new DialogueEventGroup(key);

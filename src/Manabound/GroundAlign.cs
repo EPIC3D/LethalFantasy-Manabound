@@ -31,9 +31,22 @@ namespace Manabound
             {
                 if (weight <= 0f) return;
                 e = new Entry { a = a, g = a.GetComponentInParent<Giantess>(), baseLocal = a.transform.localPosition };
+                // the game's hip offset at this moment is kept as the base; far off (her feet were still planted where she
+                // spawned, then she was moved) it would hold her model metres away from her root
+                float size = e.g != null ? e.g.scale * 30f : 0f;
+                if (e.g != null && Mathf.Abs(e.baseLocal.y) * e.g.scale > 0.15f * size) { Plugin.Log.LogInfo($"pose: {e.g.name} model was {e.baseLocal.y * e.g.scale:0.00} m off her root, reset"); ResetHips(e.g); e.baseLocal.y = 0f; }
                 active[a] = e;
             }
             e.weight = weight;
+        }
+
+        /// <summary>Her model back onto her root (the game's hip offset, smoothed, starts again from zero).</summary>
+        internal static void ResetHips(Giantess g)
+        {
+            var ik = g != null ? g.giantessIK : null;
+            if (ik == null) return;
+            ik.hipOffset?.Set(0f);
+            ik.ResetHipOffset(0f);
         }
 
         internal static void Clear() { foreach (var e in active.Values) if (e.a != null) e.a.transform.localPosition = e.baseLocal; active.Clear(); }
@@ -56,7 +69,7 @@ namespace Manabound
                     var t = e.a.GetBoneTransform(bone);
                     if (t == null) continue;
                     if (!Physics.Raycast(t.position + Vector3.up * u * 2f, Vector3.down, out var hit, u * 6f, mask)) continue;
-                    float floorY = float.IsNaN(IndoorFloor.Current) ? hit.point.y : Mathf.Max(hit.point.y, IndoorFloor.Current);   // indoors: the floor, not the terrain under it
+                    float floorY = float.IsNaN(IndoorFloor.FloorOf(e.g)) ? hit.point.y : Mathf.Max(hit.point.y, IndoorFloor.FloorOf(e.g));   // indoors: the floor, not the terrain under it
                     lowest = Mathf.Min(lowest, t.position.y - floorY - pad * u);
                 }
                 float target = e.weight > 0f && lowest < float.MaxValue ? Mathf.Clamp(e.off - lowest, -0.6f * u, 0.6f * u) * e.weight : 0f;
