@@ -55,7 +55,7 @@ namespace Manabound
         private static void NoSpurt(GiantessGrowth __instance, ref bool __result) { if (__result && !Plugin.InLobby && PickupPatches.Posed(__instance.giantess)) __result = false; }
 
         // A tiny one is in nobody's way: she stood in the shrink house with you, and the big one waited for her to leave it (WaitTwin) forever.
-        private static bool Underfoot(Giantess small, Giantess big) => small != null && big != null && !Plugin.InLobby && Plugin.SmallStart.Value
+        internal static bool Underfoot(Giantess small, Giantess big) => small != null && big != null && !Plugin.InLobby && Plugin.SmallStart.Value
             && small.scale * 30f < Plugin.NoDestroyBelow.Value && big.scale * 30f >= Plugin.NoDestroyBelow.Value;
 
         // nor does the tiny one walk off because the big one stands over her
@@ -160,12 +160,46 @@ namespace Manabound
 
         private static AttackHouseBuildingData entered;   // the shrink house you went into last
 
+        /// <summary>Another one has arrived at this house and will stomp it (still on her way she gives up once you are out).</summary>
+        private static bool Taken(Giantess g)
+        {
+            var gm = GiantessManager.Instance; if (gm == null) return false;
+            foreach (var x in gm.giantesses)
+                if (x != null && x != g && x.aiLogic != null && x.aiLogic.currentBehaviour is GiantessBehaviourAttackHouse a && a.data == entered
+                    && a.state >= GiantessBehaviourAttackHouse.BehaviourState.SuspenseTalkDelay && a.state <= GiantessBehaviourAttackHouse.BehaviourState.AttackHouse) return true;
+            return false;
+        }
+
         internal static bool CanBurst(Giantess g)
         {
             var parent = entered != null ? entered.destructibleParent : null;
             if (parent == null || !parent.active || !parent.gameObject.activeInHierarchy) return false;
+            if (Taken(g)) return false;   // her twin stands over it and is about to stomp it: out next to you instead
+            return Stands() && IsIn(g);
+        }
+
+        /// <summary>She is behind the door of the shrink house you went into.</summary>
+        internal static bool IsIn(Giantess g)
+        {
+            if (entered == null || g == null) return false;
             Vector3 d = entered.GetCenterPosition - g.GetPosition(); d.y = 0f;
-            return d.magnitude <= 15f;   // else she is somewhere else
+            return d.magnitude <= 15f && Past(entered.houseShrinkStart, g.GetPosition()) > 0f;
+        }
+
+        /// <summary>How far past the door, inwards (m); below 0 = in front of it.</summary>
+        internal static float Past(HouseShrinkStart door, Vector3 at)
+        {
+            if (door == null || door.startTransform == null || door.endTransform == null) return 0.01f;   // no door to go by
+            Vector3 way = Vector3.ProjectOnPlane(door.endTransform.position - door.startTransform.position, Vector3.up);
+            return Vector3.Dot(at - door.transform.position, way.normalized);
+        }
+
+        /// <summary>The house is still there (the game only switches its parts off, never the house itself); the roof may be gone.</summary>
+        private static bool Stands()
+        {
+            int all = 0, up = 0;
+            foreach (var x in entered.destructibleParent.GetComponentsInChildren<DestructibleCreateCacheItem>(true)) { all++; if (x.enabled) up++; }
+            return all == 0 || up * 3 >= all;
         }
 
         /// <summary>She grows back inside it: the whole house flies apart round her. false = no house here.</summary>
@@ -213,8 +247,7 @@ namespace Manabound
         {
             var p = PlayerDriver.LocalPlayer; var door = __instance.houseShrinkStart;
             if (Plugin.InLobby || !PlayerLift.Active || p == null || !p.shrunk || door == null || door.startTransform == null || door.endTransform == null) return;
-            Vector3 way = Vector3.ProjectOnPlane(door.endTransform.position - door.startTransform.position, Vector3.up);
-            float gone = Vector3.Dot(PlayerDriver.GetPlayerPosition() - door.transform.position, way.normalized);   // > 0: past the door
+            float gone = HouseLetsGo.Past(door, PlayerDriver.GetPlayerPosition());
             Plugin.Log.LogInfo($"shrink house: door shut, you are {Mathf.Abs(gone):0.00} m {(gone > 0f ? "inside" : "outside")}");
             if (gone > 0f) return;
             p.controller.m_Velocity = Vector3.zero;

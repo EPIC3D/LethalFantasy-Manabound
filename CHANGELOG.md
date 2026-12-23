@@ -3,8 +3,10 @@
 ## 0.2.1
 
 - Fix: she could stay tiny for good after a shrink house; now she always gets her own size back when you do.
-- Leave her behind in a shrink house and, once you are out and grown, she shoots up to 8 m for a moment, breaks the house apart and goes back to her own size (`[Lift] HouseBurstSize`; 0 = she appears next to you as before).
+- Leave her behind in a shrink house and, once you are out and grown, she shoots up to 8 m for a moment, breaks the house apart with a fitting line and goes back to her own size. With her twin about to stomp the house she comes to you by magic instead: a shield bubble, a puff and a line of her own (`[Lift] HouseBurst`; 0 = always by magic).
+- Twins: when the big one's foot comes down on the tiny one, a shield bubble protects her.
 - Fix: entering a shrink house with her in your arms could leave you both in front of the closed door, still tiny.
+- Fix: put down on a leyline or in a house without its roof she sank into the floor.
 
 ## 0.2.0
 

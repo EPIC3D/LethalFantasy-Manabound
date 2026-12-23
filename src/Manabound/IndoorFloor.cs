@@ -28,9 +28,14 @@ namespace Manabound
         internal static void SetFloor(Giantess g, float f)
         {
             if (g == null) return;
-            if (float.IsNaN(f)) floors.Remove(g); else floors[g] = f;
+            if (float.IsNaN(f)) { floors.Remove(g); placed.Remove(g); } else floors[g] = f;
         }
-        internal static void ResetState() => floors.Clear();
+        internal static void ResetState() { floors.Clear(); placed.Clear(); }
+
+        // put down on something solid without a roof (a shrink house with its roof off, a leyline): where; she stays on it until she leaves the spot
+        private static readonly System.Collections.Generic.Dictionary<Giantess, Vector3> placed = new System.Collections.Generic.Dictionary<Giantess, Vector3>();
+        internal static void Place(Giantess g, Vector3 pos) { SetFloor(g, pos.y); placed[g] = pos; }
+        private static bool Placed(Giantess g, Vector3 p) => placed.TryGetValue(g, out var at) && new Vector2(p.x - at.x, p.z - at.z).magnitude < 1f;
 
         /// <summary>She is in a house: the game's own roof test, or she shrank with you (the big one takes the roof off the shrink house
         /// to look in; without it she was put on the terrain under the floor).</summary>
@@ -122,11 +127,12 @@ namespace Manabound
             if (Plugin.InLobby || PlayerLift.Holds(g)) { if (PlayerLift.Holds(g)) SetFloor(g, float.NaN); return; }
             if (BigOfDuo(g)) return;   // she must not overwrite the small one's floor
             Vector3 p = g.transform.position;
-            if (!Inside(g, p)) { SetFloor(g, float.NaN); KeepOnGround(g, p); return; }   // not under a roof
+            bool onSpot = Placed(g, p);
+            if (!onSpot && !Inside(g, p)) { SetFloor(g, float.NaN); KeepOnGround(g, p); return; }   // not under a roof
             float off = ((Vector3)yOff.Invoke(g, null)).y;
             float ground = target(g) + off;
             float floor = Floor(g, ground);
-            if (float.IsNaN(floor)) { SetFloor(g, float.NaN); if (!warned) { warned = true; Plugin.Log.LogInfo($"indoors: no floor found above the ground ({ground:0.00})"); } if (ShrinkAlong.Tiny(g)) KeepOnGround(g, p); return; }
+            if (float.IsNaN(floor)) { SetFloor(g, float.NaN); if (!warned) { warned = true; Plugin.Log.LogInfo($"indoors: no floor found above the ground ({ground:0.00})"); } if (onSpot || ShrinkAlong.Tiny(g)) KeepOnGround(g, p); return; }
             if (warned || Time.frameCount % 600 == 0) { warned = false; Plugin.Log.LogInfo($"indoors: floor {floor:0.00} ({floor - ground:0.00} m above the ground)"); }
             SetFloor(g, floor);
             target(g) = floor - off;

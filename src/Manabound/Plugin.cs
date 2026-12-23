@@ -93,6 +93,7 @@ namespace Manabound
             go.AddComponent<MagicLeak>();
             go.AddComponent<Feeding>();
             go.AddComponent<Climb>();
+            go.AddComponent<TwinGuard>();
             // every scene change (mission <-> lobby) starts clean: nothing of the mod may carry over
             UnityEngine.SceneManagement.SceneManager.sceneLoaded += (_, mode) =>
             {

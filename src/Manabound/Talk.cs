@@ -8,7 +8,7 @@ namespace Manabound
     /// <summary>Plays the game's own dialogue groups (Akipo) for mod events.</summary>
     internal static class Talk
     {
-        internal static ConfigEntry<string> ComeLines, FollowLines, LiftLines, LiftRed, LiftBlue, LiftText, LiftBigLines, LiftBigText, FeedReady, FeedEat, FeedNearlyFull, FeedFull;
+        internal static ConfigEntry<string> ComeLines, FollowLines, LiftLines, LiftRed, LiftBlue, LiftText, LiftBigLines, LiftBigText, FeedReady, FeedEat, FeedNearlyFull, FeedFull, BurstAkipo, BurstRed, BurstBlue, LeftAkipo, LeftRed, LeftBlue;
         internal static ConfigEntry<float> Cooldown;
         private static float last = -999f;
 
@@ -26,6 +26,12 @@ namespace Manabound
             FeedEat = c.Bind("Dialogue", "FeedEat", "CRUCIBLE_EAT", "Said when she eats a thrown item.");
             FeedNearlyFull = c.Bind("Dialogue", "FeedNearlyFull", "CRUCIBLE_NEARLYFULL", "Said when she eats and her food bar is over 80%.");
             FeedFull = c.Bind("Dialogue", "FeedFull", "CRUCIBLE_FULL", "Said when her food bar becomes full.");
+            BurstAkipo = c.Bind("Dialogue", "HouseBurstAkipo", "EVENT_FMASSAGE_IDLE_17_1|HOUSE_ARRIVE_ROOF_1", "Left behind in the shrink house: said when you walk out | when the house is gone (game line ids or text; either may be empty).");
+            LeftAkipo = c.Bind("Dialogue", "HouseLeftAkipo", "HOUSE_SURVIVED_NORMAL_8_1", "Left behind in the shrink house, she has come to you by magic (a game line id or text; empty = nothing).");
+            LeftRed = c.Bind("Dialogue", "HouseLeftRed", "ANGRY_RETURN_GENERIC_1", "As HouseLeftAkipo, Red's own line.");
+            LeftBlue = c.Bind("Dialogue", "HouseLeftBlue", "HOUSE_ESCAPE_EARLY_2_1", "As HouseLeftAkipo, Blue's own line.");
+            BurstRed = c.Bind("Dialogue", "HouseBurstRed", "GROW_START2_9|WALKING_ACCIDENT_STOMP_1", "As HouseBurstAkipo, Red's own lines.");
+            BurstBlue = c.Bind("Dialogue", "HouseBurstBlue", "TITLE_RANDOM_18_1|GROW_END_19_4", "As HouseBurstAkipo, Blue's own lines.");
             Cooldown = c.Bind("Dialogue", "Cooldown", 20f, "Minimum seconds between mod-triggered lines");
         }
 
@@ -36,6 +42,20 @@ namespace Manabound
             if (who == CharacterType.RedTwin) Say(g, LiftRed);
             else if (who == CharacterType.BlueTwin) Say(g, LiftBlue);
             else Say(g, LiftLines, LiftText.Value);
+        }
+
+        internal static void HouseLeft(Giantess g)
+        {
+            var who = g != null && g.dialogue != null ? g.dialogue.character : CharacterType.None;
+            Line(g, (who == CharacterType.RedTwin ? LeftRed : who == CharacterType.BlueTwin ? LeftBlue : LeftAkipo).Value, urgent: true);
+        }
+
+        /// <summary>Growing out of the shrink house: 0 = she feels it coming, 1 = the house is gone.</summary>
+        internal static void HouseBurst(Giantess g, int part)
+        {
+            var who = g != null && g.dialogue != null ? g.dialogue.character : CharacterType.None;
+            var all = (who == CharacterType.RedTwin ? BurstRed : who == CharacterType.BlueTwin ? BurstBlue : BurstAkipo).Value.Split('|');
+            if (part < all.Length) Line(g, all[part], urgent: true);
         }
 
         /// <summary>A single line id (e.g. AKIPO_DIALOGUE_ENDGAME_CHASE_END_RESULT_11_1): find the event holding it in any
@@ -77,11 +97,12 @@ namespace Manabound
             DialogueManager.Instance.AddDialgoueGroup(g, keys);
         }
 
-        /// <summary>One line now: a line id of the game (e.g. REVIVE_START_9, said as it is) or our own English text
+        /// <summary>urgent: also while her twin at the shrink house has the word (priority 999).
+        /// One line now: a line id of the game (e.g. REVIVE_START_9, said as it is) or our own English text
         /// (shown with the given face).</summary>
         internal static bool Ours;   // a line of ours is being added (the wake-up scene mutes the game's own talk)
 
-        internal static void Line(Giantess g, string item, DialogueExpression face = DialogueExpression.OpenSmile)
+        internal static void Line(Giantess g, string item, DialogueExpression face = DialogueExpression.OpenSmile, bool urgent = false)
         {
             if (g == null || DialogueManager.Instance == null || string.IsNullOrWhiteSpace(item)) return;
             item = item.Trim();
@@ -107,7 +128,7 @@ namespace Manabound
             }
             last = Time.time;
             Ours = true;
-            try { DialogueManager.Instance.AddDialgoueGroup(g, key, new TagFilters(null, DialogueFilter.NoFilter, forceFollowupDialogue: false, ignoreAllGtsExistsCheck: true)); }
+            try { DialogueManager.Instance.AddDialgoueGroup(g, key, urgent ? 1000 : 0, new TagFilters(null, DialogueFilter.NoFilter, forceFollowupDialogue: false, ignoreAllGtsExistsCheck: true)); }
             finally { Ours = false; }
         }
     }

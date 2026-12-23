@@ -772,9 +772,12 @@ namespace Manabound
             // indoors the ground layer is the terrain under the house: put her on the floor you stand on
             float fl = IndoorFloor.FloorAt(pos, PlayerDriver.GetPlayerPosition().y + ShrinkAlong.Factor, pos.y);
             if (!float.IsNaN(fl) && IndoorFloor.Inside(g, pos)) { pos.y = fl; IndoorFloor.SetFloor(g, fl); }   // known now: her feet are planted right below (on the floor, not the terrain)
+            // no roof (taken off, or a leyline outdoors): still on what you stand on, not on the terrain under it
+            else if (!float.IsNaN(fl) && fl > pos.y + 0.02f && Mathf.Abs(fl - PlayerDriver.GetPlayerPosition().y) < 0.5f) { pos.y = fl; IndoorFloor.Place(g, pos); }
             Plugin.Log.LogInfo($"lift: put down at {pos.y:0.00} (floor {(float.IsNaN(fl) ? "none" : fl.ToString("0.00"))}, you at {PlayerDriver.GetPlayerPosition().y:0.00})");
             g.transform.SetPositionAndRotation(pos, Quaternion.LookRotation(-fwd));
             CrawlAnim.Limbs(g, false);
+            QuietFeet.For(g, 0.7f);
             CrawlAnim.RegroundStance(g, stance);   // her feet are still in the held pose up in the air: plant them as she stood
             Carry.Instance.SwitchToIdle(g);
             Plugin.Log.LogInfo("lift: put down");
