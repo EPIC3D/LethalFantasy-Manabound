@@ -13,7 +13,7 @@ namespace Manabound
     {
         public const string Guid = "com.epicopy.manabound";
         public const string Name = "LethalFantasy Manabound";
-        public const string Version = "0.2.0";
+        public const string Version = "0.2.1";
 
         internal static ManualLogSource Log;
         /// <summary>The mod stays out of the lobby for now (it was buggy there); missions only.</summary>
@@ -94,8 +94,11 @@ namespace Manabound
             go.AddComponent<Feeding>();
             go.AddComponent<Climb>();
             // every scene change (mission <-> lobby) starts clean: nothing of the mod may carry over
-            UnityEngine.SceneManagement.SceneManager.sceneLoaded += (_, __) =>
+            UnityEngine.SceneManagement.SceneManager.sceneLoaded += (_, mode) =>
             {
+                // a scene added to the running one (another mod; the game itself has code for it but does not use it): not a new mission, keep everything
+                // (forgetting her real size while she is shrunk with you would leave her tiny for good)
+                if (mode == UnityEngine.SceneManagement.LoadSceneMode.Additive) { Log.LogInfo("scene added: mod state kept"); return; }
                 Carry.Instance?.ResetState(); CrawlTest.ResetState(); PlayerLift.ResetState(); Feeding.Standing = false; GateWalk.ResetState(); GroundAlign.Clear(); IndoorFloor.ResetState(); Indoors.Breaking = Indoors.Waiting = Indoors.Outgrown = false; Indoors.ResetWalk(); FoodWish.ResetState(); Potions.ResetState(); Waypoint.Reset(); Weak.ResetState(); Barefoot.ResetState();
                 Log.LogInfo("scene loaded: mod state reset");
             };

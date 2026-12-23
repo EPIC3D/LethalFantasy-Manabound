@@ -52,9 +52,9 @@ fan-made mod and is not affiliated with or endorsed by the game's creator.
 
 ## Known issues and untested areas
 
-Version 0.2.0 has many edge cases and not all of them could be tested. Please
+The 0.2 versions have many edge cases and not all of them could be tested. Please
 report bugs on the [Issues](../../issues) page, if possible with your
-`BepInEx\LogOutput.log`; fixes are planned for 0.2.1.
+`BepInEx\LogOutput.log`; fixes come with the next versions.
 
 - **Footwear:** only tested **barefoot** and in **high heels**, and even with
   those it is not bug-free yet. Other shoes may put her feet or hips into the

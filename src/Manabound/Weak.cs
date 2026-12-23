@@ -128,11 +128,11 @@ namespace Manabound
             {
                 if (Plugin.InLobby || !Plugin.SmallStart.Value) return false;
                 var g = GiantessManager.Instance != null ? GiantessManager.GetFirstGiantess : null;
-                return g != null && g.scale * 30f < below.Value;   // too weak to walk; above it she walks, but you can still carry her (6 m, Brawny 8.5 m)
+                return g != null && ShrinkAlong.Strength(g) * 30f < below.Value;   // too weak to walk; above it she walks, but you can still carry her (6 m, Brawny 8.5 m)
             }
         }
         /// <summary>This one is too weak to walk (On looks at the first one only; with the twins one may be small, the other big).</summary>
-        internal static bool IsWeak(Giantess g) => g != null && !Plugin.InLobby && Plugin.SmallStart.Value && g.scale * 30f < below.Value;
+        internal static bool IsWeak(Giantess g) => g != null && !Plugin.InLobby && Plugin.SmallStart.Value && ShrinkAlong.Strength(g) * 30f < below.Value;
         internal static bool AnyWeak { get { var gm = GiantessManager.Instance; if (gm == null) return false; foreach (var x in gm.giantesses) if (IsWeak(x)) return true; return false; } }
         internal static bool Sitting => ours && CrawlTest.Active;
 
@@ -197,7 +197,7 @@ namespace Manabound
             {
                 var x = kv.Key;
                 if (x == null) { kv.Value.End(); others.Remove(x); continue; }   // gone with a revive
-                if (x.scale * 30f >= below.Value) kv.Value.WantStop = true;   // strong enough: she gets up
+                if (ShrinkAlong.Strength(x) * 30f >= below.Value) kv.Value.WantStop = true;   // strong enough: she gets up
                 if (kv.Value.Update(Time.deltaTime)) continue;
                 CrawlAnim.Limbs(x, false); Carry.Instance.SwitchToIdle(x); others.Remove(x);
                 Plugin.Log.LogInfo($"weak: {x.name} gets up");
@@ -208,7 +208,7 @@ namespace Manabound
             {
                 if (x == null || x.animator == null || !StoryFor(x)) continue;
                 if (others.ContainsKey(x)) { Reground(x); continue; }
-                if (x.scale * 30f >= below.Value || PlayerLift.Holds(x) || (CrawlTest.Active && CrawlTest.Instance != null && CrawlTest.Instance.Target == x)) continue;
+                if (ShrinkAlong.Strength(x) * 30f >= below.Value || PlayerLift.Holds(x) || (CrawlTest.Active && CrawlTest.Instance != null && CrawlTest.Instance.Target == x)) continue;
                 if (x == gm.giantesses[0]) continue;   // the first one sits through the main weak logic
                 if (x.aiLogic != null && x.aiLogic.currentBehaviour is GiantessBehaviourGrow) continue;
                 var a = x.animator;

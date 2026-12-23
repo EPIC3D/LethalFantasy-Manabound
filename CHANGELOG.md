@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.1
+
+- Fix: she could stay tiny for good after a shrink house; now she always gets her own size back when you do.
+- Leave her behind in a shrink house and, once you are out and grown, she shoots up to 8 m for a moment, breaks the house apart and goes back to her own size (`[Lift] HouseBurstSize`; 0 = she appears next to you as before).
+- Fix: entering a shrink house with her in your arms could leave you both in front of the closed door, still tiny.
+
 ## 0.2.0
 
 > **Please note:** this version adds a lot, and there are more edge cases (twins, sizes, houses, revives) than I had the time and energy to test. Some of the fixes below have not been tried in the game yet. If you run into a bug, please report it on [GitHub](https://github.com/EPIC3D/LethalFantasy-Manabound/issues), if possible with your `BepInEx\LogOutput.log`. I will try to fix what comes in for 0.2.1.

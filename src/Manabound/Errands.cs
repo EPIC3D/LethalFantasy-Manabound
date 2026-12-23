@@ -154,7 +154,31 @@ namespace Manabound
         [HarmonyPostfix]
         private static void Postfix(AttackHouseBuildingData __instance)
         {
+            entered = __instance;
             if (!Plugin.InLobby && after.Value > 0f) __instance.StartCoroutine(Wait(__instance));
+        }
+
+        private static AttackHouseBuildingData entered;   // the shrink house you went into last
+
+        internal static bool CanBurst(Giantess g)
+        {
+            var parent = entered != null ? entered.destructibleParent : null;
+            if (parent == null || !parent.active || !parent.gameObject.activeInHierarchy) return false;
+            Vector3 d = entered.GetCenterPosition - g.GetPosition(); d.y = 0f;
+            return d.magnitude <= 15f;   // else she is somewhere else
+        }
+
+        /// <summary>She grows back inside it: the whole house flies apart round her. false = no house here.</summary>
+        internal static bool Burst(Giantess g)
+        {
+            if (!CanBurst(g)) return false;
+            var parent = entered.destructibleParent;
+            var how = DestructibleUtils.DestructibleAdditionalVariables.CreateSimpleExplosion();
+            Vector3 from = g.GetPosition() + Vector3.up * 0.5f;
+            foreach (var x in parent.GetComponentsInChildren<Destructible>())
+                if (x != null && x != parent) x.ApplyForce(parent, (x.transform.position - from).normalized, 5f, how);
+            Plugin.Log.LogInfo($"shrink house: {g.name} grows back inside ({g.scale * 30f:0.0} m), the house breaks apart");
+            return true;
         }
 
         private static System.Collections.IEnumerator Wait(AttackHouseBuildingData house)
@@ -176,6 +200,26 @@ namespace Manabound
             if (house.eventEnded || house.objectiveComplete) yield break;
             door.mainInteract.physicsBody.Open();
             door.exitGameObject.SetActive(true);
+        }
+    }
+
+    /// <summary>The shrink house throws you in through its door and shuts it. With a big her in your arms you can end up in front of the
+    /// closed door, both tiny: then in you go. (Door space: the start node is outside, the end node inside.)</summary>
+    [HarmonyPatch(typeof(AttackHouseBuildingData), nameof(AttackHouseBuildingData.SpawnKeys))]
+    internal static class HouseTakesYouIn
+    {
+        [HarmonyPrefix]
+        private static void Prefix(AttackHouseBuildingData __instance)
+        {
+            var p = PlayerDriver.LocalPlayer; var door = __instance.houseShrinkStart;
+            if (Plugin.InLobby || !PlayerLift.Active || p == null || !p.shrunk || door == null || door.startTransform == null || door.endTransform == null) return;
+            Vector3 way = Vector3.ProjectOnPlane(door.endTransform.position - door.startTransform.position, Vector3.up);
+            float gone = Vector3.Dot(PlayerDriver.GetPlayerPosition() - door.transform.position, way.normalized);   // > 0: past the door
+            Plugin.Log.LogInfo($"shrink house: door shut, you are {Mathf.Abs(gone):0.00} m {(gone > 0f ? "inside" : "outside")}");
+            if (gone > 0f) return;
+            p.controller.m_Velocity = Vector3.zero;
+            p.Warp(door.endTransform.position + Vector3.up * 0.05f);
+            Plugin.Log.LogInfo("shrink house: left outside with her, now inside");
         }
     }
 

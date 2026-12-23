@@ -13,11 +13,47 @@ namespace Manabound
     internal static class ShrinkAlong
     {
         private static ConfigEntry<bool> on;
-        internal static void Bind(ConfigFile cfg) => on = cfg.Bind("Lift", "ShrinkAlong", true, "When something shrinks you for a while (shrink house, trap, dust) with her in your arms she shrinks with you, and grows back when you do. false = you put her down.");
+        private static ConfigEntry<float> burstFrom;
+        internal static void Bind(ConfigFile cfg)
+        {
+            burstFrom = cfg.Bind("Lift", "HouseBurstSize", 8f, "Left behind in the shrink house when you walk out: she shoots up to this size (game metres; at least her own) for a moment, the house breaks apart, and she goes back to her own size. 0 = she is put next to you instead.");
+            on = cfg.Bind("Lift", "ShrinkAlong", true, "When something shrinks you for a while (shrink house, trap, dust) with her in your arms she shrinks with you, and grows back when you do. false = you put her down.");
+        }
 
         // her own size, and how small you were when you lifted her (1 = normal)
         private static readonly Dictionary<Giantess, (float size, float you)> real = new Dictionary<Giantess, (float, float)>();
+        // the same size once more, kept as long as she exists: if the entry above is ever lost she still gets it back
+        private static readonly Dictionary<Giantess, float> known = new Dictionary<Giantess, float>();
         private static readonly HashSet<Giantess> inHouse = new HashSet<Giantess>();
+        // left behind in the shrink house: when she started to shoot up, from which size, and whether the house has gone yet
+        private class Surge { internal float at, from; internal bool broke; }
+        private static readonly Dictionary<Giantess, Surge> surges = new Dictionary<Giantess, Surge>();
+        private const float Up = 1.2f, Stay = 0.5f, Down = 1.2f;
+        /// <summary>Her size for "too weak to walk": shooting up for a moment does not make her strong.</summary>
+        internal static float Strength(Giantess g) => surges.ContainsKey(g) && real.TryGetValue(g, out var r) ? Mathf.Min(g.scale, r.size) : g.scale;
+
+        /// <summary>One frame of it; true when it is over.</summary>
+        private static bool Shoot(Giantess g, Surge s, float own)
+        {
+            float peak = Mathf.Max(burstFrom.Value / 30f, own), t = Time.time - s.at;
+            if (t < Up) g.scale = Mathf.Lerp(s.from, peak, Mathf.SmoothStep(0f, 1f, t / Up));
+            else g.scale = Mathf.Lerp(peak, own, Mathf.SmoothStep(0f, 1f, (t - Up - Stay) / Down));
+            g.UpdateScale();
+            if (!s.broke && g.scale >= peak * 0.5f)
+            {
+                s.broke = HouseLetsGo.Burst(g);
+                if (s.broke) ToGround(g);
+            }
+            return t >= Up + Stay + (peak > own ? Down : 0f);
+        }
+
+        /// <summary>The house is gone: she stands on the ground where it was.</summary>
+        private static void ToGround(Giantess g)
+        {
+            IndoorFloor.SetFloor(g, float.NaN);
+            g.transform.position = AttachToGroundBase.GetGroundOrMapPosition(g.transform.position);
+            CrawlAnim.Reground(g);
+        }
         private static readonly Dictionary<object, float> buffs = new Dictionary<object, float>();   // the shrinking effects on you that end by themselves
         private static float nearClip = -1f, farClip;
         private static Camera clipCam;
@@ -41,35 +77,54 @@ namespace Manabound
         /// <summary>For a lift: how small you are when she has her own size in your arms.</summary>
         internal static float Base(Giantess g) => real.TryGetValue(g, out var r) ? r.you : You;
 
-        internal static void ResetState() { real.Clear(); inHouse.Clear(); buffs.Clear(); Clip(1f); }
+        internal static void ResetState() { real.Clear(); inHouse.Clear(); surges.Clear(); buffs.Clear(); Clip(1f); }
 
         /// <summary>You got smaller than when you lifted these: they come along.</summary>
         internal static void Join(float youAtLift, params Giantess[] held)
         {
             if (!on.Value || You >= youAtLift * 0.99f) return;
-            foreach (var g in held) if (g != null && !real.ContainsKey(g)) { real[g] = (g.scale, youAtLift); Plugin.Log.LogInfo($"shrink: {g.name} ({g.scale * 30f:0.0} m) shrinks with you"); }
+            foreach (var g in held) if (g != null && !real.ContainsKey(g)) { real[g] = (g.scale, youAtLift); known[g] = g.scale; Plugin.Log.LogInfo($"shrink: {g.name} ({g.scale * 30f:0.0} m) shrinks with you"); }
         }
 
         /// <summary>Every frame: her size follows yours; back to normal, she is herself again.</summary>
         internal static void Tick()
         {
             if (!PlayerLift.Active) Clip(1f);   // only while she is in your arms
+            if (known.Count > 0) Lost();
             if (real.Count == 0) return;
             foreach (var kv in real.ToList())
             {
                 var g = kv.Key;
-                if (g == null) { real.Remove(g); inHouse.Remove(g); continue; }
-                if (House < 0.99f) inHouse.Add(g);
+                if (g == null) { real.Remove(g); inHouse.Remove(g); surges.Remove(g); continue; }
+                var you = PlayerDriver.LocalPlayer;
+                bool held = PlayerLift.Holds(g), youOut = you != null && !you.shrunk;
+                if (held && youOut) inHouse.Remove(g);   // she came out in your arms
+                else if (House < 0.99f && !youOut) inHouse.Add(g);
                 float f = Ratio(g);
                 bool done = f > 0.99f;
+                if (held) surges.Remove(g);
+                else if (burstFrom.Value > 0f && youOut && inHouse.Contains(g))
+                {
+                    // you are out, she is still in there: she waits until you have grown, then up she goes, house and all
+                    if (!surges.TryGetValue(g, out var s) && HouseLetsGo.CanBurst(g))
+                    {
+                        if (!done) continue;
+                        surges[g] = s = new Surge { at = Time.time, from = g.scale };
+                    }
+                    if (s != null && !Shoot(g, s, kv.Value.size)) continue;
+                }
                 float want = done ? kv.Value.size : kv.Value.size * f;
                 if (done) real.Remove(g);
                 if (!Mathf.Approximately(g.scale, want)) { g.scale = want; g.UpdateScale(); }
                 if (!done) continue;
                 Plugin.Log.LogInfo($"shrink: {g.name} is {g.scale * 30f:0.0} m again");
-                bool house = inHouse.Remove(g);
+                bool house = inHouse.Remove(g), broke = surges.TryGetValue(g, out var sg) && sg.broke; surges.Remove(g);
                 if (PlayerLift.Holds(g)) continue;
-                if (house)
+                if (broke)
+                {
+                    ToGround(g);
+                }
+                else if (house)
                 {
                     // left behind in the house: nobody could reach her any more, so she comes out with you
                     IndoorFloor.SetFloor(g, float.NaN);
@@ -82,11 +137,27 @@ namespace Manabound
             if (real.Count == 0) Clip(1f);
         }
 
+        /// <summary>You are your normal size, she is not tracked as shrunk, but still far below any size of her own: reported from
+        /// 0.2.0 (tiny for good after a shrink house), cause not found. Give her her size back.</summary>
+        private static void Lost()
+        {
+            if (You < 0.99f || GiantessAI.endGameActive) return;
+            foreach (var kv in known.ToList())
+            {
+                var g = kv.Key;
+                if (g == null) { known.Remove(g); continue; }
+                if (real.ContainsKey(g) || g.scale >= kv.Value * 0.5f || g.scale >= TrueSize.StartFor(g) * 0.9f) continue;
+                Plugin.Log.LogWarning($"shrink: {g.name} was still {g.scale * 30f:0.00} m with nobody shrunk, back to {kv.Value * 30f:0.0} m");
+                g.scale = kv.Value; g.UpdateScale();
+                if (!PlayerLift.Holds(g)) { CrawlAnim.Reground(g); GroundAlign.ResetHips(g); }
+            }
+        }
+
         /// <summary>You died small: her own size back before the game stores and shrinks it.</summary>
         internal static void RestoreNow()
         {
             foreach (var kv in real) if (kv.Key != null) { kv.Key.scale = kv.Value.size; kv.Key.UpdateScale(); }
-            real.Clear(); inHouse.Clear(); Clip(1f);
+            real.Clear(); inHouse.Clear(); surges.Clear(); Clip(1f);
         }
 
         /// <summary>No growth spurt meanwhile (her size is not her own): the full bar waits.</summary>
