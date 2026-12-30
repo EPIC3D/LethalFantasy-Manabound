@@ -86,16 +86,33 @@ report bugs on the [Issues](../../issues) page, if possible with your
 ## Download
 
 Get the ready-to-use package from the [Releases](../../releases) page. It
-contains `BepInEx\plugins\Manabound\manabound.dll` and `manabound.bundle`
-(animation clips for the crawl and the carry pose; see [Notes](#notes)).
+contains `BepInEx\plugins\Manabound\manabound.dll`, `manabound.bundle`
+(animation clips for the crawl and the carry pose; see [Notes](#notes)) and
+`game-versions.txt` (the game versions it was tested with, for the Mod Manager).
 
 ## Installation
 
+### With the Mod Manager (recommended, Windows)
+
+The [LethalFantasy Mod Manager](https://github.com/EPIC3D/LethalFantasy-ModManager)
+installs BepInEx and the mods, checks their signatures and keeps them up to date.
+
+1. Download the Mod Manager from its Releases page, start it and choose your game
+   folder.
+2. Install BepInEx there if it is missing.
+3. Choose **Manabound** and install it.
+
+### By hand
+
 1. Install [**BepInEx 5 (x64)**](https://github.com/BepInEx/BepInEx/releases) into the LethalFantasy folder and start the game once.
-2. Unzip the package into the LethalFantasy folder, so that both files end up in
-   `<LethalFantasy>\BepInEx\plugins\Manabound\`.
-3. In the game, raise *revive height lost* so that a revive takes her below
-   90 m. Then let her revive you.
+2. Unzip the package into the LethalFantasy folder, so that its files end up in
+   `<LethalFantasy>\BepInEx\plugins\Manabound\`. The `.sig` file on the Releases
+   page is only for the Mod Manager.
+
+### First start
+
+In the game, raise *revive height lost* so that a revive takes her below
+90 m. Then let her revive you.
 
 ## Controls
 
@@ -124,10 +141,15 @@ All keys can be changed in the config.
 
 ## Configuration
 
-Everything can be tuned in `<LethalFantasy>\BepInEx\config\com.epicopy.manabound.cfg`
-(created on the first start): sizes, growth steps, leak speed, carrying speed
+Everything can be tuned in `<LethalFantasy>\BepInEx\config\manabound.cfg`
+(created on the first start; the `com.epicopy.manabound.cfg` of versions up to 0.2.1
+is renamed, with your settings): sizes, growth steps, leak speed, carrying speed
 and stamina, the wake-up camera and lines, and more. Every setting has a short
 description in the file.
+
+With the optional **Mod Menu** (in the Mod Manager's list) switches, choices and
+sliders can also be changed in the game: settings, **MODS** tab. Keys, texts and
+numbers without a range may need the file.
 
 ## Building from source
 

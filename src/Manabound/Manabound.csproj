@@ -6,7 +6,7 @@
     <Nullable>disable</Nullable>
     <AssemblyName>manabound</AssemblyName>
     <RootNamespace>Manabound</RootNamespace>
-    <Version>0.0.1</Version>
+    <Version>0.2.2</Version>
   </PropertyGroup>
   <PropertyGroup>
     <ManagedDir>$(LethalFantasyDir)\LethalFantasy_Data\Managed</ManagedDir>
@@ -33,5 +33,6 @@
     <MakeDir Directories="$(LethalFantasyDir)\BepInEx\plugins\Manabound" />
     <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(LethalFantasyDir)\BepInEx\plugins\Manabound" />
     <Copy SourceFiles="..\..\bundles\manabound.bundle" DestinationFolder="$(LethalFantasyDir)\BepInEx\plugins\Manabound" Condition="Exists('..\..\bundles\manabound.bundle')" />
+    <Copy SourceFiles="game-versions.txt" DestinationFolder="$(LethalFantasyDir)\BepInEx\plugins\Manabound" />
   </Target>
 </Project>

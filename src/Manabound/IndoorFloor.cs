@@ -127,11 +127,13 @@ namespace Manabound
             if (Plugin.InLobby || PlayerLift.Holds(g)) { if (PlayerLift.Holds(g)) SetFloor(g, float.NaN); return; }
             if (BigOfDuo(g)) return;   // she must not overwrite the small one's floor
             Vector3 p = g.transform.position;
-            bool onSpot = Placed(g, p);
-            if (!onSpot && !Inside(g, p)) { SetFloor(g, float.NaN); KeepOnGround(g, p); return; }   // not under a roof
+            bool onSpot = Placed(g, p), inside = Inside(g, p);
+            if (!onSpot && !inside) { SetFloor(g, float.NaN); KeepOnGround(g, p); return; }   // not under a roof
             float off = ((Vector3)yOff.Invoke(g, null)).y;
             float ground = target(g) + off;
-            float floor = Floor(g, ground);
+            // in the open only what she was put on: growing there, a wall top or a branch at her hips is not her floor
+            float floor = inside ? Floor(g, ground) : FloorAt(p, placed[g].y + 0.3f, ground);
+            if (!inside && floor <= ground + 0.02f) floor = float.NaN;   // it is gone, only the ground is left
             if (float.IsNaN(floor)) { SetFloor(g, float.NaN); if (!warned) { warned = true; Plugin.Log.LogInfo($"indoors: no floor found above the ground ({ground:0.00})"); } if (onSpot || ShrinkAlong.Tiny(g)) KeepOnGround(g, p); return; }
             if (warned || Time.frameCount % 600 == 0) { warned = false; Plugin.Log.LogInfo($"indoors: floor {floor:0.00} ({floor - ground:0.00} m above the ground)"); }
             SetFloor(g, floor);

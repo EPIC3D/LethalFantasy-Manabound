@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.2
+
+- **Settings file:** now `BepInEx\config\manabound.cfg`. The old `com.epicopy.manabound.cfg` is renamed at the first start, with your settings.
+- Ready for the [LethalFantasy Mod Manager](https://github.com/EPIC3D/LethalFantasy-ModManager): the package says which game version it was tested with.
+- Listed as "Manabound" in the **MODS** tab of the game's settings (needs the Mod Menu, which you can install with the Mod Manager).
+- Fix: put down on something in the open and growing there, she could have jumped up onto a wall or a branch beside her.
+
 ## 0.2.1
 
 - Fix: she could stay tiny for good after a shrink house; now she always gets her own size back when you do.
